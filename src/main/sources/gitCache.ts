@@ -78,6 +78,9 @@ export class GitCache {
   }
 
   private async git(args: string[], ctx: IndexContext): Promise<void> {
+    // Осмысленное имя подкоманды для сообщения: пропускаем `-C <dir>`, иначе в тексте
+    // ошибки оказывается «-C» вместо реального fetch/reset/clone.
+    const subcommand = args[0] === '-C' ? args[2] : args[0]
     try {
       // Расширенный PATH: GUI-приложение macOS не наследует shell-PATH (follow-up A2).
       const { stderr } = await exec('git', args, {
@@ -87,7 +90,22 @@ export class GitCache {
       })
       if (stderr) ctx.log('err', stderr.trim())
     } catch (err) {
-      throw makeAppError('SOURCE_UNAVAILABLE', `git ${args[0]} не удался`, err)
+      const e = err as NodeJS.ErrnoException & { stderr?: string; code?: string | number }
+      // ENOENT при spawn = git не найден в PATH: даём пользователю понятную рекомендацию.
+      const notFound = e?.code === 'ENOENT'
+      throw makeAppError(
+        'SOURCE_UNAVAILABLE',
+        `git ${subcommand} не удался`,
+        err,
+        {
+          command: 'git',
+          args,
+          stderr: typeof e?.stderr === 'string' ? e.stderr.trim() : undefined,
+          suggestion: notFound
+            ? 'git не найден в PATH приложения — установите Xcode Command Line Tools (xcode-select --install) или git'
+            : undefined
+        }
+      )
     }
   }
 }
