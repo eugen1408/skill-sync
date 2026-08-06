@@ -31,6 +31,9 @@
     "tests/virtual.test.ts",
     "tests/skill-detail.test.ts",
     "tests/catalog-page.test.ts",
+    "tests/devicon-matcher.test.ts",
+    "tests/demo-mode.test.ts",
+    "tests/helpers/fixtures.ts",
     "tests/i18n.test.ts"
   ]
 }

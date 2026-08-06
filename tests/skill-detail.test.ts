@@ -3,25 +3,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import type { CatalogEntry } from '@shared/domain/skill'
+import { ORPHAN_SOURCE_ID } from '@shared/domain/source'
+import { makeCatalogEntry } from './helpers/fixtures'
 
 function entry(id: string, name: string): CatalogEntry {
-  return {
+  return makeCatalogEntry({
     id,
     name,
     description: `${name} desc`,
-    sourceId: 'installed',
+    sourceId: ORPHAN_SOURCE_ID,
     sourceType: 'local',
     installed: true,
     installations: [
       { agent: 'claude-code', installedVersion: 'v1', installPath: `/h/${name}`, isSymlink: false }
     ],
-    latestVersion: null,
-    hasUpdate: false,
-    lastCheckedAt: null,
-    updateStatus: 'unknown',
-    sourceRef: name,
-    installs: null
-  }
+    updateStatus: 'unknown'
+  })
 }
 
 const store: Record<string, CatalogEntry> = { a: entry('a', 'Alpha'), b: entry('b', 'Bravo') }

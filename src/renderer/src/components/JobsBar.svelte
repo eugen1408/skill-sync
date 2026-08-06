@@ -2,6 +2,7 @@
   import { jobs } from '../lib/stores/jobs.svelte'
   import { t } from '../lib/i18n.svelte'
   import type { MessageKey } from '@shared/i18n/messages'
+  import { toggleInSet } from '../lib/toggle'
   import Icon from './Icon.svelte'
 
   const kindLabel = (kind: string): string => t(`jobs.kind.${kind}` as MessageKey)
@@ -27,10 +28,7 @@
   }
 
   function toggleLogs(jobId: string): void {
-    const next = new Set(expandedLogs)
-    if (next.has(jobId)) next.delete(jobId)
-    else next.add(jobId)
-    expandedLogs = next
+    expandedLogs = toggleInSet(expandedLogs, jobId)
   }
 
   // Перетаскивание верхней кромки меняет высоту панели (доступно только в развёрнутом виде).
@@ -103,7 +101,9 @@
                 </button>
               {:else}
                 <span
-                  class="badge {job.status === 'error' ? 'preset-filled-error-500' : 'preset-tonal'}"
+                  class="badge {job.status === 'error'
+                    ? 'preset-filled-error-500'
+                    : 'preset-tonal'}"
                 >
                   {statusLabel(job.status)}
                 </span>

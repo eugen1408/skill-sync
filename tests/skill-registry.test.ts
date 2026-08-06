@@ -9,6 +9,7 @@ import { catalogEntryId } from '../src/shared/domain/skill'
 import type { AgentInstallation, CatalogEntry } from '../src/shared/domain/skill'
 import type { Source, RawSkill } from '../src/shared/domain/source'
 import type { SourceManager, IndexResult } from '../src/main/sources'
+import { makeCatalogEntry } from './helpers/fixtures'
 
 function source(id: string, enabled = true): Source {
   return {
@@ -382,20 +383,5 @@ function q(over: Partial<Parameters<typeof queryCatalog>[1]> = {}) {
 }
 
 function mkEntry(sourceId: string, name: string, over: Partial<CatalogEntry> = {}): CatalogEntry {
-  return {
-    id: catalogEntryId(sourceId, name),
-    name,
-    description: null,
-    sourceId,
-    sourceType: 'git',
-    installed: false,
-    installations: [],
-    latestVersion: null,
-    hasUpdate: false,
-    lastCheckedAt: null,
-    updateStatus: 'not_installed',
-    sourceRef: name,
-    installs: null,
-    ...over
-  }
+  return makeCatalogEntry({ id: catalogEntryId(sourceId, name), name, sourceId, ...over })
 }

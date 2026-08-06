@@ -1,5 +1,6 @@
 import type { UpdateStatus, CatalogEntry } from '@shared/domain/skill'
 import type { SourceType, SourceStatus } from '@shared/domain/source'
+import { ORPHAN_SOURCE_ID } from '@shared/domain/source'
 import type { NotificationType } from '@shared/domain/notification'
 import type { AuditRisk } from '@shared/domain/audit'
 import { t } from './i18n.svelte'
@@ -23,7 +24,7 @@ export function updateStatusHint(entry: CatalogEntry): string {
       return t('statusHint.update_available')
     default: {
       if (entry.sourceType === 'official') return t('statusHint.unknown.official')
-      if (entry.sourceId === 'installed') return t('statusHint.unknown.orphan')
+      if (entry.sourceId === ORPHAN_SOURCE_ID) return t('statusHint.unknown.orphan')
       if (entry.lastCheckedAt == null) return t('statusHint.unknown.notChecked')
       return t('statusHint.unknown.generic')
     }

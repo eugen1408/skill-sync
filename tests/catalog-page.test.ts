@@ -3,34 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import type { CatalogEntry } from '@shared/domain/skill'
+import { makeCatalogEntry } from './helpers/fixtures'
 
 function entry(id: string, name: string): CatalogEntry {
-  return {
-    id,
-    name,
-    description: null,
-    sourceId: 's1',
-    sourceType: 'git',
-    installed: false,
-    installations: [],
-    latestVersion: null,
-    hasUpdate: false,
-    lastCheckedAt: null,
-    updateStatus: 'not_installed',
-    sourceRef: name,
-    installs: null
-  }
+  return makeCatalogEntry({ id, name })
 }
 
-// jsdom не предоставляет ResizeObserver (нужен bind:clientHeight виртуализации).
-vi.stubGlobal(
-  'ResizeObserver',
-  class {
-    observe(): void {}
-    unobserve(): void {}
-    disconnect(): void {}
-  }
-)
 ;(window as unknown as { api: unknown }).api = {
   catalog: { query: vi.fn(async () => ({ items: [], total: 0, page: 0, pageSize: 20 })) },
   events: { onCatalogUpdated: () => () => {} }
@@ -62,5 +40,55 @@ describe('CatalogPage — открытие карточки', () => {
     getByText('Bravo').click()
     await tick()
     expect(ui.detailId).toBe('s1:bravo')
+  })
+})
+
+// Регрессия: computeWindow применялся только к плоскому списку, а сгруппированный вид
+// (включён по умолчанию) рендерил все N карточек — на тысячах skills это секунды фриза.
+describe('CatalogPage — виртуализация сгруппированного вида', () => {
+  const MANY = 500
+
+  function fill(count: number): void {
+    catalog.result = {
+      items: Array.from({ length: count }, (_, i) => entry(`s1:skill${i}`, `Skill${i}`)),
+      total: count,
+      page: 0,
+      pageSize: 100_000
+    }
+  }
+
+  beforeEach(() => {
+    catalog.groupBySource = true
+    ui.catalogGroupsOpen = {}
+  })
+
+  it('в группе рендерится только окно, а не все записи', async () => {
+    fill(MANY)
+    const { container } = render(CatalogPage)
+    await tick()
+    const rendered = container.querySelectorAll('[role="button"][tabindex="0"]')
+    // В разметке есть и не-карточные role=button (переключатель группировки), поэтому
+    // сравниваем с явным запасом: главное — что это не 500 карточек.
+    expect(rendered.length).toBeLessThan(60)
+  })
+
+  it('свёрнутая группа не рендерит карточек', async () => {
+    fill(MANY)
+    const { container, queryByText } = render(CatalogPage)
+    await tick()
+    expect(queryByText('Skill0')).not.toBeNull()
+
+    ui.catalogGroupsOpen = { other: false }
+    await tick()
+    expect(queryByText('Skill0')).toBeNull()
+    expect(container.querySelectorAll('.devicon-skeleton').length).toBe(0)
+  })
+
+  it('плоский вид тоже виртуализирован', async () => {
+    catalog.groupBySource = false
+    fill(MANY)
+    const { container } = render(CatalogPage)
+    await tick()
+    expect(container.querySelectorAll('[role="button"][tabindex="0"]').length).toBeLessThan(60)
   })
 })
