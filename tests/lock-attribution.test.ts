@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { buildLockAttribution, type RepoClassifier } from '../src/main/registry/lockAttribution'
 import type { LockEntry } from '../src/main/version'
+import { formatRepoName } from '../src/shared/domain/gitSource'
 
 function ghEntry(source: string, skillPath = 'SKILL.md'): LockEntry {
   return {
@@ -35,7 +36,8 @@ describe('buildLockAttribution', () => {
         url: 'https://github.com/eugen1408/analyst.git',
         ref: null,
         authMode: 'https',
-        name: 'analyst'
+        // Имя как у источника, добавленного пользователем (formatRepoName → owner/repo).
+        name: 'eugen1408/analyst'
       }
     ])
     expect(attribution.get('analyst')).toEqual({
@@ -110,7 +112,7 @@ describe('buildLockAttribution', () => {
       }
     }
     const { sourcesToEnsure, attribution } = await buildLockAttribution(lock, yes)
-    expect(sourcesToEnsure.map((s) => s.name)).toEqual(['llm-skill-pybotx'])
+    expect(sourcesToEnsure.map((s) => s.name)).toEqual(['clouds/llm-skill-pybotx'])
     expect(attribution.get('find-skills')?.sourceKind).toBe('official')
     expect(attribution.get('pybotx')?.sourceKind).toBe('git')
   })
@@ -123,5 +125,69 @@ describe('buildLockAttribution', () => {
     const { sourcesToEnsure, attribution } = await buildLockAttribution(lock, yes)
     expect(sourcesToEnsure).toHaveLength(0)
     expect(attribution.size).toBe(0)
+  })
+
+  // Регрессия: апдейтер переписывал lock внутренними полями каталога — `source: installed`,
+  // `sourceType: local` — и skill из github навсегда оставался «локальным».
+  it('испорченная запись (sourceType=local + удалённый URL) → атрибутируется по URL', async () => {
+    const lock: Record<string, LockEntry> = {
+      'swiftui-expert-skill': {
+        source: 'installed',
+        sourceType: 'local',
+        sourceUrl: 'https://github.com/avdlee/swiftui-agent-skill.git',
+        skillPath: 'swiftui-expert-skill'
+      }
+    }
+    const { attribution } = await buildLockAttribution(lock, yes)
+    expect(attribution.get('swiftui-expert-skill')).toEqual({
+      sourceKind: 'official',
+      sourceUrl: null,
+      // owner/repo берём из URL, а не из испорченного `source`.
+      sourceRef: 'avdlee/swiftui-agent-skill@swiftui-expert-skill'
+    })
+  })
+
+  it('испорченная запись с SSH-URL → custom git по URL', async () => {
+    const lock: Record<string, LockEntry> = {
+      sdd: {
+        source: 'installed',
+        sourceType: 'local',
+        sourceUrl: 'git@git.example.ru:mobile/agent-skills.git',
+        skillPath: '.agents/skills/sdd/SKILL.md'
+      }
+    }
+    const { sourcesToEnsure, attribution } = await buildLockAttribution(lock, yes)
+    expect(sourcesToEnsure).toEqual([
+      {
+        url: 'git@git.example.ru:mobile/agent-skills.git',
+        ref: null,
+        authMode: 'ssh',
+        name: 'mobile/agent-skills'
+      }
+    ])
+    expect(attribution.get('sdd')).toEqual({
+      sourceKind: 'git',
+      sourceUrl: 'git@git.example.ru:mobile/agent-skills.git',
+      sourceRef: '.agents/skills/sdd'
+    })
+  })
+
+  // Инвариант, который делает безопасным удаление per-launch миграции имён:
+  // источник, автоматически добавленный из lock, и источник, добавленный пользователем,
+  // получают одинаковое имя для одного и того же URL. Раньше расхождение
+  // (repo vs owner/repo) молча «лечила» миграция на каждом запуске, затирая переименования.
+  it('имя источника из lock совпадает с formatRepoName (как при добавлении пользователем)', async () => {
+    const urls = [
+      'https://github.com/eugen1408/analyst.git',
+      'git@gitlab.rt-dc.ru:clouds/llm-skill-pybotx.git',
+      'ssh://git@git.skbkontur.ru/mobile/agent-skills.git'
+    ]
+    const lock: Record<string, LockEntry> = Object.fromEntries(
+      urls.map((url, i) => [`skill${i}`, { source: url, sourceType: 'git', sourceUrl: url }])
+    )
+    const { sourcesToEnsure } = await buildLockAttribution(lock, yes)
+    for (const source of sourcesToEnsure) {
+      expect(source.name).toBe(formatRepoName(source.url))
+    }
   })
 })

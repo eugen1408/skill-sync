@@ -20,10 +20,11 @@
     formatDate
   } from '../lib/labels'
   import { t } from '../lib/i18n.svelte'
-  import { getAgent, agentDir, KNOWN_AGENTS } from '@shared/domain/agent'
-  import { getSourceDomain } from '@shared/domain/source'
+  import { getAgent, canonicalDirAgents, isCanonicalDirAgent } from '@shared/domain/agent'
+  import { getSourceDomain, ORPHAN_SOURCE_ID } from '@shared/domain/source'
   import { sources } from '../lib/stores/sources.svelte'
   import { installWithAuditGuard, uninstallWithConfirm } from '../lib/install'
+  import { toggleInSet } from '../lib/toggle'
   import Devicon from './Devicon.svelte'
   import Icon from './Icon.svelte'
   import InfoTip from './InfoTip.svelte'
@@ -32,6 +33,7 @@
   let audit = $state<SecurityAudit | null>(null)
   let officialUrl = $state<string | null>(null)
   let repoUrl = $state<string | null>(null)
+  let sourcePath = $state<string | null>(null)
   let canonicalPath = $state<string | null>(null)
   let readmeHtml = $state<string | null>(null)
   // Загрузка описания с skills.sh (аудит) завершена (успех или ошибка) — до этого
@@ -51,10 +53,7 @@
   }
 
   function toggleProvider(name: string): void {
-    const next = new Set(openProviders)
-    if (next.has(name)) next.delete(name)
-    else next.add(name)
-    openProviders = next
+    openProviders = toggleInSet(openProviders, name)
   }
 
   $effect(() => {
@@ -64,6 +63,7 @@
       audit = null
       officialUrl = null
       repoUrl = null
+      sourcePath = null
       canonicalPath = null
       readmeHtml = null
       return
@@ -72,6 +72,7 @@
     audit = null
     officialUrl = null
     repoUrl = null
+    sourcePath = null
     canonicalPath = null
     readmeHtml = null
     auditLoaded = false
@@ -92,6 +93,9 @@
     })
     void run(() => api.catalog.repoUrl(id)).then((u) => {
       if (u !== undefined && ui.detailId === id) repoUrl = u
+    })
+    void run(() => api.catalog.sourcePath(id)).then((p) => {
+      if (p !== undefined && ui.detailId === id) sourcePath = p
     })
     void run(() => api.catalog.canonicalPath(id)).then((p) => {
       if (p !== undefined && ui.detailId === id) canonicalPath = p
@@ -147,12 +151,13 @@
   // Общий каталог .agents/skills — отдельной первой строкой «Основные» (canonicalPath из main);
   // агентские симлинки, совпадающие с ним, не дублируем.
   const otherInstalls = $derived(installations.filter((i) => i.installPath !== canonicalPath))
-  
+
   const detailedSource = $derived.by(() => {
-    if (!entry) return ''
-    const baseLabel = sourceTypeLabel(entry.sourceType)
-    if (entry.sourceType !== 'git') return baseLabel
-    const source = sources.items.find((s) => s.id === entry.sourceId)
+    const e = entry
+    if (!e) return ''
+    const baseLabel = sourceTypeLabel(e.sourceType)
+    if (e.sourceType !== 'git') return baseLabel
+    const source = sources.items.find((s) => s.id === e.sourceId)
     if (!source) return baseLabel
     const domain = getSourceDomain(source)
     return `${baseLabel} ${domain}/${source.name}`
@@ -186,23 +191,25 @@
   const targetAgentLabels = $derived.by<TargetAgentLabel[]>(() => {
     const explicitIds = config.config?.install.targetAgents ?? []
     const result: TargetAgentLabel[] = []
-    
-    // Всегда показываем "Основные" (т.к. CLI всегда ставит скиллы в .agents/skills как канонический путь)
+
+    // Всегда показываем «Основные»: CLI кладёт skill в канонический `.agents/skills`,
+    // поэтому агентам с таким каталогом он доступен без симлинка. Список выводим из
+    // KNOWN_AGENTS — захардкоженный разъезжался с таблицей агентов (в нём были и агенты
+    // с `.config/agents/skills`, которым skill в действительности не доходил).
     result.push({
       label: t('detail.primary'),
-      hint: 'Amp, Cline, Dexto, Kimi Code CLI, Loaf, Replit, Universal, Warp, Zed'
+      hint: canonicalDirAgents()
+        .map((a) => a.label)
+        .join(', ')
     })
-    
-    const primaryAgents = ['amp', 'cline', 'dexto', 'kimi-code-cli', 'loaf', 'replit', 'universal', 'warp', 'zed']
-    
-    // Добавляем выбранных агентов, которые не входят в список "Основных"
+
+    // Добавляем выбранных агентов, которым нужен собственный симлинк.
     for (const id of explicitIds) {
-      if (!primaryAgents.includes(id)) {
-        const a = getAgent(id)
-        result.push({ label: a ? a.label : id })
-      }
+      const a = getAgent(id)
+      if (a && isCanonicalDirAgent(a)) continue
+      result.push({ label: a ? a.label : id })
     }
-    
+
     return result
   })
 </script>
@@ -334,6 +341,16 @@
           {t('detail.openRepo')}
         </button>
       {/if}
+      {#if sourcePath}
+        <button
+          class="btn btn-sm preset-tonal gap-1"
+          title={sourcePath}
+          onclick={() => void api.shell?.openPath(sourcePath!)}
+        >
+          <Icon name="external" />
+          {t('detail.openSourceFolder')}
+        </button>
+      {/if}
     </div>
 
     {#if hasAuditData(audit) && audit}
@@ -435,9 +452,11 @@
               <Icon name="vscode" size={15} />
             </button>
           {/if}
-          
+
           {#if isPrimary}
-            <span class="badge preset-tonal-primary shrink-0 text-[0.65rem]">{t('detail.original')}</span>
+            <span class="badge preset-tonal-primary shrink-0 text-[0.65rem]"
+              >{t('detail.original')}</span
+            >
           {:else if isSymlink}
             <span class="badge preset-tonal shrink-0 text-[0.65rem]">{t('detail.linkBadge')}</span>
           {/if}
@@ -465,7 +484,7 @@
       </div>
     {/if}
 
-    {#if !entry.installed && entry.sourceId !== 'installed'}
+    {#if !entry.installed && entry.sourceId !== ORPHAN_SOURCE_ID}
       {@const parts = t('install.willInstallFor', { agents: '|||' }).split('|||')}
       <p class="mt-auto pt-2 text-xs opacity-70">
         {parts[0]}
@@ -498,7 +517,7 @@
         >
           {t('action.update')}
         </button>
-      {:else if !entry.installed && entry.sourceId !== 'installed'}
+      {:else if !entry.installed && entry.sourceId !== ORPHAN_SOURCE_ID}
         <div class="flex items-center gap-2">
           <button class="btn btn-sm preset-filled-primary-500" onclick={install}>
             {t('action.install')}
@@ -506,10 +525,11 @@
           <button
             class="btn-icon btn-sm preset-tonal"
             title={t('action.hide')}
-            onclick={() => toasts.guard(() => {
-              ui.closeDetail()
-              return window.api.source.hideSkill(entry!.sourceId, entry!.name)
-            }, t('common.error'))}
+            onclick={() =>
+              toasts.guard(() => {
+                ui.closeDetail()
+                return api.source.hideSkill(entry!.sourceId, entry!.name)
+              }, t('common.error'))}
           >
             <Icon name="eye-off" size={16} />
           </button>

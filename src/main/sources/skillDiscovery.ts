@@ -1,6 +1,8 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative, dirname, sep, basename } from 'node:path'
 import type { RawSkill } from '@shared/domain/source'
+import { isSafeSkillName } from '../installer/paths'
+import { logger } from '../logger'
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.svn', '.hg'])
 const MAX_DEPTH = 8
@@ -19,8 +21,14 @@ export async function discoverSkills(rootDir: string): Promise<RawSkill[]> {
     const meta = parseFrontmatter(content)
     const skillDir = dirname(file)
     const relDir = relative(rootDir, skillDir).split(sep).join('/')
+    // Имя из frontmatter недоверенное: оно становится именем каталога установки. Битое имя
+    // не роняет индексацию всего источника — откатываемся на имя папки.
+    const declared = meta.name && isSafeSkillName(meta.name) ? meta.name : null
+    if (meta.name && !declared) {
+      logger.warn(`Недопустимое имя skill в ${file}: ${JSON.stringify(meta.name)}`)
+    }
     skills.push({
-      name: meta.name ?? basename(skillDir),
+      name: declared ?? basename(skillDir),
       description: meta.description ?? null,
       sourceRef: relDir === '' ? '.' : relDir,
       ref: null

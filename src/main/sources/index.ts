@@ -7,6 +7,7 @@ import { GitCache } from './gitCache'
 import { OfficialSourceAdapter } from './adapters/official'
 import { GitSourceAdapter } from './adapters/git'
 import { LocalSourceAdapter } from './adapters/local'
+import { resolveLocale } from '../i18n'
 
 export { SourceManager } from './SourceManager'
 export { GitCache } from './gitCache'
@@ -23,7 +24,10 @@ export interface SourceManagerDeps {
 export function createSourceManager(deps: SourceManagerDeps): SourceManager {
   const adapters = new Map<SourceType, SourceAdapter>([
     ['official', new OfficialSourceAdapter()],
-    ['git', new GitSourceAdapter(deps.gitCache)],
+    [
+      'git',
+      new GitSourceAdapter(deps.gitCache, () => resolveLocale(deps.configStore.get().ui.language))
+    ],
     ['local', new LocalSourceAdapter()]
   ])
   return new SourceManager(deps.configStore, deps.jobRunner, adapters)
