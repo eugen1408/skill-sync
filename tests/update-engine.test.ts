@@ -7,6 +7,9 @@ import type { CatalogEntry, VersionInfo } from '../src/shared/domain/skill'
 import type { Source } from '../src/shared/domain/source'
 import type { InstallResult } from '../src/shared/domain/install'
 import type { JobContext } from '../src/main/jobs/JobRunner'
+import { fakeConfigStore } from './helpers/configStore'
+import { makeCatalogEntry, makeSource } from './helpers/fixtures'
+import { makeJobContext } from './helpers/job'
 
 // -- NotificationCenter --
 
@@ -105,13 +108,7 @@ interface FakeRunner {
 }
 
 function fakeRunner(): FakeRunner {
-  const ctx: JobContext = {
-    jobId: 'j',
-    signal: new AbortController().signal,
-    progress() {},
-    log() {},
-    throwIfCancelled() {}
-  }
+  const ctx: JobContext = makeJobContext()
   const r: FakeRunner = {
     last: null,
     start(_kind, exec) {
@@ -146,17 +143,14 @@ describe('UpdateEngine', () => {
         startInstall: () => ({ jobId: 'i', promise: Promise.resolve(installResult) })
       } as never,
       resolver: { resolve: async () => info } as never,
-      gitCache: { existingDir: async () => null } as never,
+      gitCache: { existingDir: async () => null, ensure: async () => '/clone' } as never,
       officialCatalog: { repoPublished: async () => null } as never,
       auditService: { get: async () => ({ worstRisk: 'low' }) } as never,
       notifications,
-      configStore: {
-        get: () => ({
-          update: { watchLocalSources: false },
-          install: { targetAgents: ['claude-code'], scope: 'global' }
-        }),
-        update: () => {}
-      } as never,
+      configStore: fakeConfigStore({
+        update: { watchLocalSources: false },
+        install: { targetAgents: ['claude-code'], scope: 'global' }
+      }),
       onChecked: checked
     }
     return { engine: new UpdateEngine(deps), runner, applied, emittedNotifs, checked }
@@ -226,13 +220,8 @@ describe('UpdateEngine', () => {
 // -- helpers --
 
 function mkEntry(over: Partial<CatalogEntry> = {}): CatalogEntry {
-  return {
-    id: 's1:alpha',
-    name: 'alpha',
-    description: null,
-    sourceId: 's1',
-    sourceType: 'git',
-    installed: false,
+  return makeCatalogEntry({
+    updateStatus: 'unknown',
     installations: [
       {
         agent: 'claude-code',
@@ -241,35 +230,16 @@ function mkEntry(over: Partial<CatalogEntry> = {}): CatalogEntry {
         isSymlink: false
       }
     ],
-    latestVersion: null,
-    hasUpdate: false,
-    lastCheckedAt: null,
-    updateStatus: 'unknown',
-    sourceRef: 'alpha',
-    installs: null,
     ...over
-  }
+  })
 }
 
 function mkSource(type: Source['type'], config: Partial<Source['config']>): Source {
-  return {
-    id: 's1',
-    type,
+  return makeSource({
     name: 's1',
-    enabled: true,
-    config: {
-      url: null,
-      ref: null,
-      subpath: null,
-      authMode: null,
-      localPath: null,
-      watch: false,
-      ...config
-    },
-    lastIndexedAt: null,
-    status: 'ok',
-    lastError: null
-  }
+    type,
+    config: { url: null, authMode: null, ...config }
+  })
 }
 
 function okResult(skillId: string): InstallResult {

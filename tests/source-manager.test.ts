@@ -116,13 +116,13 @@ describe('SourceManager', () => {
     expect(() => m.remove('official')).toThrow(/нельзя удалить/)
   })
 
-  it('defaultName выводит имя из basename url/каталога', async () => {
+  it('defaultName выводит имя из пути репозитория (owner/repo)', async () => {
     const m = makeManager(fakeAdapter(), file)
     const src = await m.add({
       type: 'git',
       name: '',
       config: { url: 'https://github.com/o/my-repo.git' }
     })
-    expect(src.name).toBe('my-repo')
+    expect(src.name).toBe('o/my-repo')
   })
 })

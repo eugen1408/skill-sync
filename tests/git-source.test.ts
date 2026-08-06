@@ -31,14 +31,15 @@ describe('parseGitSourceInput', () => {
       ref: null,
       subpath: null,
       authMode: 'https',
-      name: 'agent-skills'
+      // Имя источника — полный путь репозитория (owner/repo), см. formatRepoName.
+      name: 'vercel-labs/agent-skills'
     })
   })
 
   it('HTTPS с .git', () => {
     const p = parseGitSourceInput('https://github.com/o/repo.git')!
     expect(p.url).toBe('https://github.com/o/repo.git')
-    expect(p.name).toBe('repo')
+    expect(p.name).toBe('o/repo')
     expect(p.authMode).toBe('https')
   })
 
@@ -46,7 +47,7 @@ describe('parseGitSourceInput', () => {
     expect(parseGitSourceInput('git@github.com:vercel-labs/agent-skills.git')).toMatchObject({
       url: 'git@github.com:vercel-labs/agent-skills.git',
       authMode: 'ssh',
-      name: 'agent-skills'
+      name: 'vercel-labs/agent-skills'
     })
   })
 
@@ -56,7 +57,7 @@ describe('parseGitSourceInput', () => {
       ref: 'main',
       subpath: 'skills/react',
       authMode: 'https',
-      name: 'repo'
+      name: 'o/repo'
     })
   })
 
@@ -77,7 +78,7 @@ describe('parseGitSourceInput', () => {
     expect(parseGitSourceInput('vercel-labs/agent-skills')).toMatchObject({
       url: 'https://github.com/vercel-labs/agent-skills',
       authMode: 'https',
-      name: 'agent-skills'
+      name: 'vercel-labs/agent-skills'
     })
   })
 
