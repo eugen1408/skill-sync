@@ -1,3 +1,46 @@
+/**
+ * Относительный каталог папки skill из `skillPath` lock-файла: `a/b/SKILL.md` → `a/b`,
+ * корень (`SKILL.md`) → null. Бэкслеши нормализуются (Windows-записи CLI).
+ *
+ * Раньше это правило было трижды переписано (lockAttribution, version/ports,
+ * strategies/skillFolderHash) с разной обработкой краевых случаев. Сентинел для «корня»
+ * оставлен вызывающей стороне — именно из-за него копии и разошлись.
+ */
+export function skillFolderPath(skillPath: string | null | undefined): string | null {
+  if (!skillPath) return null
+  const dir = skillPath
+    .replace(/\\/g, '/')
+    .replace(/\/?SKILL\.md$/i, '')
+    .replace(/\/$/, '')
+  return dir || null
+}
+
+export interface OfficialRef {
+  /** `owner/repo` (для skills.sh — репозиторий-источник записи каталога). */
+  ownerRepo: string
+  /** Идентификатор skill внутри репозитория. */
+  slug: string
+}
+
+/**
+ * Разбирает official `sourceRef` вида `owner/repo@slug`.
+ *
+ * Раньше это делали три разных регулярки (ipc/register, update/resolveContext,
+ * UpdateEngine.maybeDemoteOfficial), расходившиеся на краевых случаях: одна принимала любую
+ * левую часть (и `installed@foo` превращался в ссылку на skills.sh), другая не допускала
+ * вложенных путей. Единое правило: слева минимум один `/`, режем по последнему `@`.
+ */
+export function parseOfficialRef(sourceRef: string | null | undefined): OfficialRef | null {
+  if (!sourceRef) return null
+  const at = sourceRef.lastIndexOf('@')
+  if (at <= 0 || at === sourceRef.length - 1) return null
+  const ownerRepo = sourceRef.slice(0, at)
+  const slug = sourceRef.slice(at + 1)
+  if (!/^[^@\s]+\/[^@\s]+$/.test(ownerRepo)) return null
+  if (/[\s]/.test(slug)) return null
+  return { ownerRepo, slug }
+}
+
 export interface RepoRef {
   owner: string
   repo: string

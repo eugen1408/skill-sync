@@ -1,5 +1,20 @@
+import { homedir } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import type { AgentInfo } from '@shared/domain/agent'
+
+/**
+ * Путь глобального lock CLI: `$XDG_STATE_HOME/skills/.skill-lock.json`, иначе
+ * `~/.agents/.skill-lock.json`. Единственное место, где это правило зафиксировано —
+ * раньше та же логика дублировалась в version/lock.ts и в ConfigStore.
+ */
+export function globalLockPath(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  const xdg = env.XDG_STATE_HOME
+  if (xdg) return join(xdg, 'skills', '.skill-lock.json')
+  return join(home, '.agents', '.skill-lock.json')
+}
 
 /**
  * Абсолютный каталог skills агента в глобальном scope с учётом env-оверрайдов CLI

@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { parseGitSourceInput, gitRepoWebUrl } from '../src/shared/domain/gitSource'
+import {
+  parseGitSourceInput,
+  gitRepoWebUrl,
+  isSshUrl,
+  isRemoteUrl,
+  gitHost
+} from '../src/shared/domain/gitSource'
 
 describe('gitRepoWebUrl', () => {
   it('SSH scp-подобный → HTTPS', () => {
@@ -85,5 +91,27 @@ describe('parseGitSourceInput', () => {
   it('пустой/мусорный ввод → null', () => {
     expect(parseGitSourceInput('   ')).toBeNull()
     expect(parseGitSourceInput('')).toBeNull()
+  })
+})
+
+describe('предикаты git-URL', () => {
+  it('isSshUrl', () => {
+    expect(isSshUrl('git@github.com:o/r.git')).toBe(true)
+    expect(isSshUrl('ssh://git@host/o/r.git')).toBe(true)
+    expect(isSshUrl('https://github.com/o/r')).toBe(false)
+    expect(isSshUrl('/local/path')).toBe(false)
+  })
+
+  it('isRemoteUrl отличает удалённый репозиторий от локального пути', () => {
+    expect(isRemoteUrl('https://github.com/o/r.git')).toBe(true)
+    expect(isRemoteUrl('git@gitlab.example:o/r.git')).toBe(true)
+    expect(isRemoteUrl('/Users/me/skills')).toBe(false)
+    expect(isRemoteUrl('')).toBe(false)
+  })
+
+  it('gitHost', () => {
+    expect(gitHost('https://GitHub.com/o/r')).toBe('github.com')
+    expect(gitHost('http://git.corp.local:8080/o/r')).toBe('git.corp.local:8080')
+    expect(gitHost('git@github.com:o/r.git')).toBeNull()
   })
 })

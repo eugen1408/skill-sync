@@ -18,8 +18,28 @@ const TREE_RE = /^(https?:\/\/[^\s]+?)\/(?:-\/)?(?:tree|blob)\/([^/]+)(?:\/(.+?)
 const SCP_RE = /^(?:git@|ssh:\/\/)/i
 const SHORTHAND_RE = /^[\w.-]+\/[\w.-]+$/
 
+/** SSH-URL: `git@host:owner/repo.git` или `ssh://git@host/owner/repo.git`. */
+export function isSshUrl(url: string): boolean {
+  return SCP_RE.test(url.trim())
+}
+
+/** Удалённый (не файловый) URL репозитория: http(s) или ssh. */
+export function isRemoteUrl(url: string): boolean {
+  const s = url.trim()
+  return /^https?:\/\//i.test(s) || isSshUrl(s)
+}
+
+/** Хост из http(s)-URL в нижнем регистре; null — не http(s)-URL. */
+export function gitHost(url: string): string | null {
+  const m = /^https?:\/\/([^/]+)/i.exec(url.trim())
+  return m ? m[1].toLowerCase() : null
+}
+
 export function formatRepoName(url: string): string {
-  let s = url.trim().replace(/\.git$/i, '').replace(/\/+$/, '')
+  let s = url
+    .trim()
+    .replace(/\.git$/i, '')
+    .replace(/\/+$/, '')
   if (/^https?:\/\//i.test(s)) {
     try {
       return new URL(s).pathname.replace(/^\/+/, '')

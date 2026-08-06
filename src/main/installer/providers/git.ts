@@ -1,10 +1,10 @@
-import { join } from 'node:path'
 import type { InstallResult } from '@shared/domain/install'
 import type { SourceType } from '@shared/domain/source'
 import type { InstallerProvider, ResolvedInstall } from '../types'
 import type { JobContext } from '../../jobs/JobRunner'
 import type { GitCache } from '../../sources/gitCache'
 import { installFromFolder } from '../fileInstall'
+import { resolveSourceSkillDir } from '../paths'
 
 /** Git Provider: клонирует/обновляет репозиторий (кэш) и ставит папку skill в целевые агенты. */
 export class GitProvider implements InstallerProvider {
@@ -19,8 +19,7 @@ export class GitProvider implements InstallerProvider {
   async install(resolved: ResolvedInstall, ctx: JobContext): Promise<InstallResult> {
     ctx.progress(null, 'Получение репозитория…')
     const repoDir = await this.cache.ensure(resolved.source, ctx)
-    const skillFolder =
-      resolved.sourceRef && resolved.sourceRef !== '.' ? join(repoDir, resolved.sourceRef) : repoDir
+    const skillFolder = resolveSourceSkillDir(repoDir, resolved.sourceRef)
     return installFromFolder(skillFolder, resolved, ctx)
   }
 }

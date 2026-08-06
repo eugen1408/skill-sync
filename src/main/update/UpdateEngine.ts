@@ -10,7 +10,7 @@ import type { SkillRegistry } from '../registry'
 import type { InstallerService } from '../installer'
 import type { ConfigStore } from '../config/ConfigStore'
 import type { VersionResolver, LockEntry } from '../version'
-import { findLockEntry, updateGlobalLockEntries } from '../version'
+import { findLockEntry, updateGlobalLockEntries, parseOfficialRef } from '../version'
 import type { NotificationCenter } from '../notifications/NotificationCenter'
 import type { AuditService } from '../security/AuditService'
 import { getSourceDomain } from '@shared/domain/source'
@@ -145,18 +145,18 @@ export class UpdateEngine {
           this.deps.jobRunner.start('update.run', async (runCtx) => {
             const summary = await this.runEntries(toUpdate, runCtx, true)
             const locale = resolveLocale(this.deps.configStore.get().ui.language)
-            let msg = mt(locale, 'jobs.update.autoResult' as any, {
+            let msg = mt(locale, 'jobs.update.autoResult', {
               ok: summary.ok,
               failed: summary.failed
             })
             if (skippedOfficial.length > 0) {
-              msg += mt(locale, 'jobs.update.autoSkippedRisk' as any, {
+              msg += mt(locale, 'jobs.update.autoSkippedRisk', {
                 names: skippedOfficial.map((e) => e.name).join(', ')
               })
             }
             this.deps.notifications.add({
               type: 'update_success',
-              title: mt(locale, 'jobs.update.autoCompleted' as any),
+              title: mt(locale, 'jobs.update.autoCompleted'),
               message: msg
             })
             return summary
@@ -165,8 +165,8 @@ export class UpdateEngine {
           const locale = resolveLocale(this.deps.configStore.get().ui.language)
           this.deps.notifications.add({
             type: 'update_available',
-            title: mt(locale, 'jobs.update.autoSkipped' as any),
-            message: mt(locale, 'jobs.update.autoSkippedMsg' as any, {
+            title: mt(locale, 'jobs.update.autoSkipped'),
+            message: mt(locale, 'jobs.update.autoSkippedMsg', {
               names: skippedOfficial.map((e) => e.name).join(', ')
             })
           })
@@ -235,7 +235,7 @@ export class UpdateEngine {
       const locale = resolveLocale(this.deps.configStore.get().ui.language)
       ctx.progress(
         Math.round((done / Math.max(1, entries.length)) * 100),
-        mt(locale, 'jobs.update.checkedCount' as any, { count: done })
+        mt(locale, 'jobs.update.checkedCount', { count: done })
       )
       return result
     })
@@ -282,7 +282,7 @@ export class UpdateEngine {
       this.deps.notifications.add(
         {
           type: 'update_available',
-          title: mt(locale, 'jobs.update.newVersionTitle' as any),
+          title: mt(locale, 'jobs.update.newVersionTitle'),
           message: `${entry.name}: ${info.installedVersion ?? '—'} → ${info.latestVersion ?? '—'}`,
           skillId: entry.id,
           sourceId: entry.sourceId
@@ -302,7 +302,7 @@ export class UpdateEngine {
 
   /** Понижает official-запись в local, если skills.sh определённо не знает её репозиторий. */
   private async maybeDemoteOfficial(entry: CatalogEntry): Promise<void> {
-    const ownerRepo = /^([^@\s]+\/[^@\s]+)@/.exec(entry.sourceRef)?.[1]
+    const ownerRepo = parseOfficialRef(entry.sourceRef)?.ownerRepo
     if (!ownerRepo) return
     const published = await this.deps.officialCatalog.repoPublished(ownerRepo, entry.name)
     if (published === false) {
@@ -334,15 +334,15 @@ export class UpdateEngine {
       const locale = resolveLocale(this.deps.configStore.get().ui.language)
       ctx.progress(
         Math.round((done / Math.max(1, entries.length)) * 100),
-        mt(locale, 'jobs.update.runProgress' as any, { done, total: entries.length })
+        mt(locale, 'jobs.update.runProgress', { done, total: entries.length })
       )
 
       if (!result || result.status === 'failed') {
         if (!silent) {
           this.deps.notifications.add({
             type: 'update_error',
-            title: mt(locale, 'jobs.update.errorTitle' as any),
-            message: mt(locale, 'jobs.update.errorMsg' as any, { name: entry.name }),
+            title: mt(locale, 'jobs.update.errorTitle'),
+            message: mt(locale, 'jobs.update.errorMsg', { name: entry.name }),
             skillId: entry.id
           })
         }
@@ -352,8 +352,8 @@ export class UpdateEngine {
       if (!silent) {
         this.deps.notifications.add({
           type: 'update_success',
-          title: mt(locale, 'jobs.update.successTitle' as any),
-          message: mt(locale, 'jobs.update.successMsg' as any, { name: entry.name }),
+          title: mt(locale, 'jobs.update.successTitle'),
+          message: mt(locale, 'jobs.update.successMsg', { name: entry.name }),
           skillId: entry.id
         })
       }
@@ -367,21 +367,22 @@ export class UpdateEngine {
     // «Есть обновление» (rescan сохраняет прежние поля версий). Берём свежие записи из реестра.
     const updatedIds = entries.filter((_, i) => outcomes[i] === 'ok').map((e) => e.id)
 
-    // Обновляем global lock entry новыми версиями, если они определены через стратегии
+    // Обновляем global lock entry новыми версиями, если они определены через стратегии.
+    // Поля атрибуции (source/sourceType/skillPath) не переписываем: раньше сюда попадали
+    // внутренние id приложения (uuid источника, `installed`) и `sourceType: local`, из-за чего
+    // skill терял связь с репозиторием и навсегда становился «локальным» в каталоге.
     const patches: Record<string, Partial<LockEntry>> = {}
     for (const [i, entry] of entries.entries()) {
       if (outcomes[i] === 'ok' && entry.latestVersion) {
-        const patch: Partial<LockEntry> = {
-          source: entry.sourceId,
-          sourceType: entry.sourceType,
-          skillPath: entry.sourceRef
-        }
+        const patch: Partial<LockEntry> = {}
         if (entry.resolvedBy === 'skillFolderHash') {
           patch.skillFolderHash = entry.latestVersion
         } else if (entry.resolvedBy === 'gitCommitSha' || entry.resolvedBy === 'gitTag') {
           patch.ref = entry.latestVersion
         }
-        patches[entry.name] = patch
+        // Стратегия без записываемого в lock поля (напр. changelog) даёт пустой патч —
+        // не отправляем его, иначе запись обновляется одним `updatedAt` без смысла.
+        if (Object.keys(patch).length > 0) patches[entry.name] = patch
       }
     }
     await updateGlobalLockEntries(patches)

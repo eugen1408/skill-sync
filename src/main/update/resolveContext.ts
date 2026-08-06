@@ -1,7 +1,8 @@
-import { join } from 'node:path'
 import type { CatalogEntry } from '@shared/domain/skill'
 import type { Source } from '@shared/domain/source'
 import type { LockEntry, ResolveContext } from '../version'
+import { parseOfficialRef } from '../version'
+import { resolveSourceSkillDir } from '../installer/paths'
 
 function joinParts(parts: (string | null | undefined)[]): string | null {
   const filtered = parts.filter((p): p is string => Boolean(p) && p !== '.')
@@ -10,8 +11,8 @@ function joinParts(parts: (string | null | undefined)[]): string | null {
 
 /** Для official-источника извлекает GitHub-репозиторий из sourceRef вида `owner/repo@slug`. */
 function officialRepoUrl(sourceRef: string): string | null {
-  const m = /^([^@/\s]+\/[^@/\s]+)@/.exec(sourceRef)
-  return m ? `https://github.com/${m[1]}` : null
+  const ref = parseOfficialRef(sourceRef)
+  return ref ? `https://github.com/${ref.ownerRepo}` : null
 }
 
 /**
@@ -44,9 +45,7 @@ export function buildResolveContext(
 
   const localPath =
     source?.type === 'local' && source.config.localPath
-      ? entry.sourceRef && entry.sourceRef !== '.'
-        ? join(source.config.localPath, entry.sourceRef)
-        : source.config.localPath
+      ? resolveSourceSkillDir(source.config.localPath, entry.sourceRef)
       : null
 
   return {

@@ -4,10 +4,16 @@ import type { CatalogEntry } from '@shared/domain/skill'
 import type { Source } from '@shared/domain/source'
 import type { GitCache } from '../sources/gitCache'
 import { renderMarkdown } from '../util/markdown'
+import { resolveSourceSkillDir } from '../installer/paths'
 
 const CANDIDATES = ['README.md', 'readme.md', 'Readme.md', 'SKILL.md']
 
-/** Каталог с файлами skill: установленный путь → локальный источник → существующий git-клон. */
+/**
+ * Каталог с файлами skill: установленный путь → локальный источник → существующий git-клон.
+ * null — определить не удалось; превью в этом случае просто не показывается.
+ * `resolveSourceSkillDir` отклоняет sourceRef с выходом за пределы источника — для превью это
+ * не ошибка операции, поэтому не даём исключению всплыть в IPC и погасить всю карточку.
+ */
 async function skillDir(
   entry: CatalogEntry,
   source: Source | undefined,
@@ -15,13 +21,16 @@ async function skillDir(
 ): Promise<string | null> {
   const installPath = entry.installations[0]?.installPath
   if (installPath) return installPath
-  const sub = entry.sourceRef && entry.sourceRef !== '.' ? entry.sourceRef : null
-  if (source?.type === 'local' && source.config.localPath) {
-    return sub ? join(source.config.localPath, sub) : source.config.localPath
-  }
-  if (source?.type === 'git') {
-    const dir = await gitCache.existingDir(source)
-    if (dir) return sub ? join(dir, sub) : dir
+  try {
+    if (source?.type === 'local' && source.config.localPath) {
+      return resolveSourceSkillDir(source.config.localPath, entry.sourceRef)
+    }
+    if (source?.type === 'git') {
+      const dir = await gitCache.existingDir(source)
+      if (dir) return resolveSourceSkillDir(dir, entry.sourceRef)
+    }
+  } catch {
+    return null
   }
   return null
 }
