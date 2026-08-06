@@ -59,7 +59,7 @@ export interface AppConfig {
   ui: UiSettings
 }
 
-export const CONFIG_SCHEMA_VERSION = 1
+export const CONFIG_SCHEMA_VERSION = 2
 
 export function defaultConfig(): AppConfig {
   return {

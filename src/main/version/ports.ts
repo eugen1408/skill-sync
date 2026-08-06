@@ -1,5 +1,3 @@
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
@@ -7,8 +5,8 @@ import { BrowserWindow } from 'electron'
 import { IpcEvent } from '@shared/ipc/channels'
 import type { VersionPorts } from './types'
 import { logger } from '../logger'
-
-const exec = promisify(execFile)
+import { runGit } from '../installer/exec'
+import { skillFolderPath } from './parseRepo'
 
 const SKIP_DIRS = new Set(['.git', 'node_modules'])
 
@@ -51,7 +49,7 @@ export function createVersionPorts(): VersionPorts {
             sha: string
             tree: Array<{ path: string; type: string; sha: string }>
           }
-          const folderPath = normalizeFolderPath(skillPath)
+          const folderPath = skillFolderPath(skillPath)
           if (!folderPath) return body.sha
           const entry = body.tree.find((t) => t.type === 'tree' && t.path === folderPath)
           return entry?.sha ?? null
@@ -64,7 +62,7 @@ export function createVersionPorts(): VersionPorts {
     git: {
       async listRemoteTags(url) {
         try {
-          const { stdout } = await exec('git', ['ls-remote', '--tags', '--refs', url], {
+          const { stdout } = await runGit(['ls-remote', '--tags', '--refs', url], {
             timeout: 30_000
           })
           return stdout
@@ -79,7 +77,7 @@ export function createVersionPorts(): VersionPorts {
       },
       async getRemoteRefSha(url, ref) {
         try {
-          const { stdout } = await exec('git', ['ls-remote', url, ref], { timeout: 30_000 })
+          const { stdout } = await runGit(['ls-remote', url, ref], { timeout: 30_000 })
           const sha = stdout.split('\t')[0]?.trim()
           return sha || null
         } catch (err) {
@@ -90,7 +88,7 @@ export function createVersionPorts(): VersionPorts {
       async lastCommitShaForPath(localDir, subpath) {
         try {
           const args = ['-C', localDir, 'log', '-1', '--format=%H', '--', subpath ?? '.']
-          const { stdout } = await exec('git', args, { timeout: 30_000 })
+          const { stdout } = await runGit(args, { timeout: 30_000 })
           return stdout.trim() || null
         } catch (err) {
           logger.warn(`git log в ${localDir}`, err)
@@ -103,11 +101,6 @@ export function createVersionPorts(): VersionPorts {
       readChangelogTopVersion
     }
   }
-}
-
-function normalizeFolderPath(skillPath: string | null): string | null {
-  if (!skillPath) return null
-  return skillPath.replace(/\/?SKILL\.md$/i, '').replace(/\/$/, '') || null
 }
 
 /** SHA-256 по отсортированным файлам папки (аналог computedHash CLI). */

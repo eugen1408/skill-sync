@@ -125,4 +125,69 @@ describe('SourceManager', () => {
     })
     expect(src.name).toBe('o/my-repo')
   })
+
+  // Регрессия: результат индексации применялся без проверки существования источника —
+  // updateSource бросал «не найден» внутри `void promise.then(...)` (unhandled rejection),
+  // а кэш успевал наполниться skills уже удалённого источника.
+  it('удаление источника во время индексации не даёт unhandled rejection и не оставляет кэш', async () => {
+    let release: (v: typeof SKILLS) => void = () => {}
+    const m = makeManager(
+      fakeAdapter({ listSkills: () => new Promise((resolve) => (release = resolve)) }),
+      file
+    )
+    const src = await m.add({ type: 'git', name: 'Repo', config: { url: 'https://x/y' } })
+
+    const rejections: unknown[] = []
+    const onRejection = (err: unknown): void => {
+      rejections.push(err)
+    }
+    process.on('unhandledRejection', onRejection)
+    try {
+      m.refresh(src.id)
+      m.remove(src.id)
+      release(SKILLS)
+      // Даём микро/макро-таскам прокрутиться, чтобы обработчик .then успел выполниться.
+      await new Promise((r) => {
+        setTimeout(r, 20)
+      })
+
+      expect(rejections).toEqual([])
+      expect(m.list()).toHaveLength(0)
+      expect(m.listSkills(src.id)).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onRejection)
+    }
+  })
+
+  // Регрессия: status:'indexing' персистится в config.json, поэтому выход приложения во
+  // время индексации оставлял источник навсегда в состоянии «Индексация».
+  it('init() сбрасывает залипший status=indexing', async () => {
+    const first = makeManager(fakeAdapter(), file)
+    const indexedBefore = await first.add({
+      type: 'git',
+      name: 'Repo',
+      config: { url: 'https://x/y' }
+    })
+    const never = await first.add({ type: 'git', name: 'Repo2', config: { url: 'https://x/y2' } })
+
+    // Эмулируем прерванную индексацию: один источник уже индексировался ранее, второй — нет.
+    const store = new ConfigStore(file)
+    store.update({
+      sources: store
+        .get()
+        .sources.map((s) =>
+          s.id === indexedBefore.id
+            ? { ...s, status: 'indexing', lastIndexedAt: '2026-01-01T00:00:00.000Z' }
+            : s.id === never.id
+              ? { ...s, status: 'indexing', lastIndexedAt: null }
+              : s
+        )
+    })
+
+    const reopened = makeManager(fakeAdapter(), file)
+    reopened.init()
+    expect(reopened.get(indexedBefore.id)?.status).toBe('ok')
+    expect(reopened.get(never.id)?.status).toBe('error')
+    expect(reopened.get(never.id)?.lastError).toBeTruthy()
+  })
 })

@@ -23,6 +23,13 @@ export class AppUpdater {
   private latestAvailableVersion: string | null = null
   private customUpdateZipPath: string | null = null
   private isCustomMacUpdate = false
+  /**
+   * Идущая кастомная macOS-загрузка. `update-available` и `error` с «code signature»
+   * приходят оба (это нормальный путь на macOS) и раньше запускали две параллельные
+   * загрузки в один и тот же tmp-файл: архив получался перемешанным, а проверка размера
+   * сравнивала его со вторым content-length и могла пропустить битый zip.
+   */
+  private macDownload: Promise<void> | null = null
 
   constructor(emit: (status: AppUpdateStatus) => void, settings: AppUpdateSettings) {
     this.emit = emit
@@ -73,30 +80,44 @@ export class AppUpdater {
     })
   }
 
-  private async startCustomMacDownload(): Promise<void> {
+  private startCustomMacDownload(): Promise<void> {
+    if (this.macDownload) return this.macDownload
+    this.macDownload = this.runCustomMacDownload().finally(() => {
+      this.macDownload = null
+    })
+    return this.macDownload
+  }
+
+  private async runCustomMacDownload(): Promise<void> {
     if (!this.latestAvailableVersion) return
     const version = this.latestAvailableVersion
     this.emit({ state: 'downloading', percent: 0, version, error: null })
-    
+
     try {
-      const res = await fetch(`https://api.github.com/repos/eugen1408/skill-sync/releases/tags/v${version}`, {
-        headers: { 'User-Agent': 'skill-sync-updater' }
-      })
+      const res = await fetch(
+        `https://api.github.com/repos/eugen1408/skill-sync/releases/tags/v${version}`,
+        {
+          headers: { 'User-Agent': 'skill-sync-updater' }
+        }
+      )
       if (!res.ok) throw new Error(`GitHub API returned ${res.status}`)
       const release = (await res.json()) as any
-      
+
       const isArm = process.arch === 'arm64'
       const assets = release.assets || []
-      const zipAsset = assets.find((a: any) => a.name.endsWith('.zip') && (isArm ? a.name.includes('arm64') : !a.name.includes('arm64')))
-      
+      const zipAsset = assets.find(
+        (a: any) =>
+          a.name.endsWith('.zip') && (isArm ? a.name.includes('arm64') : !a.name.includes('arm64'))
+      )
+
       if (!zipAsset) throw new Error(`No .zip asset found for arch ${process.arch}`)
-      
+
       const downloadUrl = zipAsset.browser_download_url
       const zipPath = path.join(os.tmpdir(), `skill-sync-update-${version}.zip`)
-      
+
       const dlRes = await fetch(downloadUrl)
       if (!dlRes.ok) throw new Error(`Download failed with ${dlRes.status}`)
-      
+
       const totalBytes = Number(dlRes.headers.get('content-length')) || 0
       let downloadedBytes = 0
 
@@ -130,7 +151,12 @@ export class AppUpdater {
       this.emit({ state: 'downloaded', version, percent: 100, error: null })
     } catch (err) {
       logger.error('Custom Mac download failed', err)
-      this.emit({ state: 'manual-download', version: this.latestAvailableVersion, percent: null, error: null })
+      this.emit({
+        state: 'manual-download',
+        version: this.latestAvailableVersion,
+        percent: null,
+        error: null
+      })
     }
   }
 
@@ -148,7 +174,7 @@ export class AppUpdater {
 
   quitAndInstall(): void {
     if (!app.isPackaged) return
-    
+
     if (this.isCustomMacUpdate && this.customUpdateZipPath) {
       const scriptPath = path.join(os.tmpdir(), 'skill-sync-install.sh')
       const exePath = app.getPath('exe')

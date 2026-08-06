@@ -1,14 +1,13 @@
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Source } from '@shared/domain/source'
 import type { IndexContext } from './types'
 import { makeAppError } from '@shared/domain/error'
-import { resolvedPath } from '../installer/resolvePath'
+import { runGit } from '../installer/exec'
+import { mt, resolveLocale } from '../i18n'
+import type { Locale } from '@shared/i18n/messages'
 import { KeyedQueue } from '../util/keyedQueue'
 
-const exec = promisify(execFile)
 const GIT_TIMEOUT = 120_000
 
 /**
@@ -16,7 +15,11 @@ const GIT_TIMEOUT = 120_000
  * при последующих — fetch + reset. Аутентификация опирается на системный git/ssh (Q-04).
  */
 export class GitCache {
-  constructor(private readonly baseDir: string) {}
+  constructor(
+    private readonly baseDir: string,
+    /** Язык сообщений о прогрессе; по умолчанию — язык ОС (переопределяется настройками). */
+    private readonly locale: () => Locale = () => resolveLocale('system')
+  ) {}
 
   /**
    * Сериализация `ensure` по source.id: несколько skills из одного репозитория делят рабочий
@@ -53,13 +56,13 @@ export class GitCache {
 
     const cloned = await this.isRepo(dir)
     if (!cloned) {
-      ctx.progress(null, 'Клонирование репозитория…')
+      ctx.progress(null, mt(this.locale(), 'source.cloning'))
       const args = ['clone', '--depth', '1']
       if (ref) args.push('--branch', ref)
       args.push(url, dir)
       await this.git(args, ctx)
     } else {
-      ctx.progress(null, 'Обновление репозитория…')
+      ctx.progress(null, mt(this.locale(), 'source.fetching'))
       await this.git(['-C', dir, 'fetch', '--depth', '1', 'origin', ref ?? 'HEAD'], ctx)
       await this.git(['-C', dir, 'reset', '--hard', 'FETCH_HEAD'], ctx)
     }
@@ -82,30 +85,20 @@ export class GitCache {
     // ошибки оказывается «-C» вместо реального fetch/reset/clone.
     const subcommand = args[0] === '-C' ? args[2] : args[0]
     try {
-      // Расширенный PATH: GUI-приложение macOS не наследует shell-PATH (follow-up A2).
-      const { stderr } = await exec('git', args, {
-        signal: ctx.signal,
-        timeout: GIT_TIMEOUT,
-        env: { ...process.env, PATH: resolvedPath() }
-      })
+      const { stderr } = await runGit(args, { signal: ctx.signal, timeout: GIT_TIMEOUT })
       if (stderr) ctx.log('err', stderr.trim())
     } catch (err) {
       const e = err as NodeJS.ErrnoException & { stderr?: string; code?: string | number }
       // ENOENT при spawn = git не найден в PATH: даём пользователю понятную рекомендацию.
       const notFound = e?.code === 'ENOENT'
-      throw makeAppError(
-        'SOURCE_UNAVAILABLE',
-        `git ${subcommand} не удался`,
-        err,
-        {
-          command: 'git',
-          args,
-          stderr: typeof e?.stderr === 'string' ? e.stderr.trim() : undefined,
-          suggestion: notFound
-            ? 'git не найден в PATH приложения — установите Xcode Command Line Tools (xcode-select --install) или git'
-            : undefined
-        }
-      )
+      throw makeAppError('SOURCE_UNAVAILABLE', `git ${subcommand} не удался`, err, {
+        command: 'git',
+        args,
+        stderr: typeof e?.stderr === 'string' ? e.stderr.trim() : undefined,
+        suggestion: notFound
+          ? 'git не найден в PATH приложения — установите Xcode Command Line Tools (xcode-select --install) или git'
+          : undefined
+      })
     }
   }
 }

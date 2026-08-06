@@ -24,6 +24,31 @@ describe('messages catalog', () => {
     expect(ru).toEqual(en)
   })
 
+  // Регрессия: ключа jobs.status.running не существовало, а JobsBar запрашивает его для
+  // выполняющейся задачи без message — в панели показывался сырой ключ вместо текста.
+  it('для каждого статуса и вида задачи есть ключ', () => {
+    const statuses = ['running', 'done', 'error', 'cancelled']
+    const kinds = [
+      'source.index',
+      'source.refresh',
+      'install',
+      'install.uninstall',
+      'install.reconcileAgents',
+      'update.check',
+      'update.run'
+    ]
+    for (const locale of ['en', 'ru'] as const) {
+      for (const status of statuses) {
+        expect(messages[locale], `${locale}:jobs.status.${status}`).toHaveProperty(
+          `jobs.status.${status}`
+        )
+      }
+      for (const kind of kinds) {
+        expect(messages[locale], `${locale}:jobs.kind.${kind}`).toHaveProperty(`jobs.kind.${kind}`)
+      }
+    }
+  })
+
   it('нет пустых значений', () => {
     for (const locale of ['en', 'ru'] as const) {
       for (const [key, value] of Object.entries(messages[locale])) {

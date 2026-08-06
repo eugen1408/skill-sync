@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, existsSync, readdirSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ConfigStore, type Migration } from '../src/main/config/ConfigStore'
+import { CONFIG_MIGRATIONS } from '../src/main/config/migrations'
 import { CONFIG_SCHEMA_VERSION } from '../src/shared/domain/config'
 
 let dir: string
@@ -75,5 +76,86 @@ describe('ConfigStore', () => {
     migrations.set(0, (raw) => ({ ...raw, schemaVersion: 1, migrated: true }))
     const store = new ConfigStore(file, { migrations })
     expect(store.get().schemaVersion).toBe(CONFIG_SCHEMA_VERSION)
+  })
+
+  // Регрессия: имена git-источников раньше «мигрировались» на каждом запуске в
+  // SourceManager.init(), затирая переименование пользователем. Теперь это одноразовая
+  // миграция схемы, а карта миграций обязана покрывать все версии до текущей — иначе
+  // ConfigStore.migrate бросает и конфиг пользователя уходит в бэкап с заменой на дефолт.
+  describe('миграции конфигурации', () => {
+    it('карта миграций покрывает все версии до актуальной', () => {
+      for (let v = 1; v < CONFIG_SCHEMA_VERSION; v += 1) {
+        expect(CONFIG_MIGRATIONS.has(v)).toBe(true)
+      }
+    })
+
+    it('v1 → v2 приводит имена git-источников к owner/repo и не теряет остальные поля', () => {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          schemaVersion: 1,
+          sources: [
+            {
+              id: 'g1',
+              type: 'git',
+              name: 'repo',
+              enabled: true,
+              config: { url: 'https://github.com/o/repo.git' },
+              lastIndexedAt: '2026-01-01T00:00:00.000Z',
+              status: 'ok',
+              lastError: null
+            },
+            {
+              id: 'l1',
+              type: 'local',
+              name: 'Мои скилы',
+              enabled: true,
+              config: { localPath: '/tmp/x' },
+              lastIndexedAt: null,
+              status: 'ok',
+              lastError: null
+            }
+          ],
+          network: { gitAuthMode: 'ssh', proxyUrl: null }
+        }),
+        'utf8'
+      )
+
+      const cfg = new ConfigStore(file, { migrations: CONFIG_MIGRATIONS }).get()
+      expect(cfg.schemaVersion).toBe(CONFIG_SCHEMA_VERSION)
+      expect(cfg.sources[0].name).toBe('o/repo')
+      expect(cfg.sources[0].lastIndexedAt).toBe('2026-01-01T00:00:00.000Z')
+      // Локальные источники миграция не трогает.
+      expect(cfg.sources[1].name).toBe('Мои скилы')
+      expect(cfg.network.gitAuthMode).toBe('ssh')
+      expect(existsSync(`${file}.corrupt`)).toBe(false)
+    })
+
+    it('после миграции переименование пользователем сохраняется между запусками', () => {
+      new ConfigStore(file, { migrations: CONFIG_MIGRATIONS }).update({
+        sources: [
+          {
+            id: 'g1',
+            type: 'git',
+            name: 'Внутренние скиллы',
+            enabled: true,
+            config: {
+              url: 'https://github.com/o/repo.git',
+              ref: null,
+              subpath: null,
+              authMode: 'https',
+              localPath: null,
+              watch: false
+            },
+            lastIndexedAt: null,
+            status: 'ok',
+            lastError: null
+          }
+        ]
+      })
+
+      const reopened = new ConfigStore(file, { migrations: CONFIG_MIGRATIONS })
+      expect(reopened.get().sources[0].name).toBe('Внутренние скиллы')
+    })
   })
 })

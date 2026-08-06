@@ -16,7 +16,11 @@ const en = {
   'common.save': 'Save',
   'common.remove': 'Remove',
   'common.error': 'Error',
+  'common.cancel': 'Cancel',
+  'common.continue': 'Continue',
   'common.dash': '—',
+  'install.errorTitle': 'Install error',
+  'install.errorFallback': 'Installation failed',
 
   // Баннер обновления приложения
   'app.updateBanner': 'App update {version} is ready to install',
@@ -85,6 +89,7 @@ const en = {
   'detail.checkedOn': 'Checked: {date}',
   'detail.openOnSkillsSh': 'Open on skills.sh',
   'detail.openRepo': 'Open repository',
+  'detail.openSourceFolder': 'Open source folder',
   'detail.openPageTitle': 'Open page on skills.sh',
   'detail.security': 'Security',
   'detail.fullResults': 'Full results on skills.sh',
@@ -126,6 +131,9 @@ const en = {
   'source.officialLive': 'Official catalog is live — no indexing required',
   'source.defaultLocalName': 'Local directory',
   'source.defaultGitName': 'Git repository',
+  'source.cloning': 'Cloning repository…',
+  'source.fetching': 'Fetching repository…',
+  'source.unavailableTitle': 'Source unavailable',
 
   // Статус источника
   'sourceStatus.ok': 'Ready',
@@ -180,7 +188,8 @@ const en = {
   'addSource.add': 'Add',
   'addSource.parseErrorThrow': 'Failed to parse repository link',
   'addSource.selectFolder': 'Select a folder',
-  'addSource.gitAuthHint': 'System git authorization is used. If you are not logged in, please log in via your terminal or use an SSH certificate.',
+  'addSource.gitAuthHint':
+    'System git authorization is used. If you are not logged in, please log in via your terminal or use an SSH certificate.',
 
   // Уведомления
   'notifications.title': 'Notifications',
@@ -219,6 +228,7 @@ const en = {
   'jobs.update.errorMsg': 'Failed to update {name}',
   'jobs.update.successTitle': 'Update installed',
   'jobs.update.successMsg': '{name} updated',
+  'jobs.status.running': 'Running',
   'jobs.status.done': 'Done',
   'jobs.status.error': 'Error',
   'jobs.status.cancelled': 'Cancelled',
@@ -440,7 +450,11 @@ const ru: Record<keyof typeof en, string> = {
   'common.save': 'Сохранить',
   'common.remove': 'Удалить',
   'common.error': 'Ошибка',
+  'common.cancel': 'Отмена',
+  'common.continue': 'Продолжить',
   'common.dash': '—',
+  'install.errorTitle': 'Ошибка установки',
+  'install.errorFallback': 'Установка не удалась',
 
   'app.updateBanner': 'Обновление {version} готово к установке',
   'app.updateManualBanner': 'Доступно обновление {version}',
@@ -501,6 +515,7 @@ const ru: Record<keyof typeof en, string> = {
   'detail.checkedOn': 'Обновление проверено: {date}',
   'detail.openOnSkillsSh': 'Открыть на skills.sh',
   'detail.openRepo': 'Открыть репозиторий',
+  'detail.openSourceFolder': 'Открыть папку источника',
   'detail.openPageTitle': 'Открыть страницу на skills.sh',
   'detail.security': 'Безопасность',
   'detail.fullResults': 'Полные результаты на skills.sh',
@@ -538,6 +553,9 @@ const ru: Record<keyof typeof en, string> = {
   'source.officialLive': 'Официальный каталог живой — индексация отсутствует.',
   'source.defaultLocalName': 'Локальный каталог',
   'source.defaultGitName': 'Git-репозиторий',
+  'source.cloning': 'Клонирование репозитория…',
+  'source.fetching': 'Обновление репозитория…',
+  'source.unavailableTitle': 'Источник недоступен',
 
   'sourceStatus.ok': 'Готов',
   'sourceStatus.indexing': 'Индексация',
@@ -587,7 +605,8 @@ const ru: Record<keyof typeof en, string> = {
   'addSource.add': 'Добавить',
   'addSource.parseErrorThrow': 'Не удалось разобрать ссылку на репозиторий',
   'addSource.selectFolder': 'Выберите каталог',
-  'addSource.gitAuthHint': 'Используется системная git авторизация. Если вы не авторизованы, выполните вход через терминал или используйте SSH сертификат.',
+  'addSource.gitAuthHint':
+    'Используется системная git авторизация. Если вы не авторизованы, выполните вход через терминал или используйте SSH сертификат.',
 
   'notifications.title': 'Уведомления',
   'notifications.markAllRead': 'Прочитать все',
@@ -624,6 +643,7 @@ const ru: Record<keyof typeof en, string> = {
   'jobs.update.errorMsg': 'Не удалось обновить {name}',
   'jobs.update.successTitle': 'Обновление установлено',
   'jobs.update.successMsg': '{name} обновлён',
+  'jobs.status.running': 'Выполняется',
   'jobs.status.done': 'Готово',
   'jobs.status.error': 'Ошибка',
   'jobs.status.cancelled': 'Отменено',
