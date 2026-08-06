@@ -187,7 +187,12 @@ describe('SkillFolderHashStrategy', () => {
         skillFolderHash: 'STALE_CLI_HASH',
         skillPath: 'SKILL.md'
       },
-      repo: { url: 'git@gitlab.example.ru:o/r.git', ref: null, skillPath: 'SKILL.md', localDir: '/clone' }
+      repo: {
+        url: 'git@gitlab.example.ru:o/r.git',
+        ref: null,
+        skillPath: 'SKILL.md',
+        localDir: '/clone'
+      }
     })
     expect(await s.resolveInstalled(c)).toBe('DISK') // не 'STALE_CLI_HASH'
     expect(await s.resolveLatest(c)).toBe('DISK')

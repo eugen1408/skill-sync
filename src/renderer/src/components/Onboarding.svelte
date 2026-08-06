@@ -36,8 +36,7 @@
 
     <div class="space-y-1">
       <p class="text-sm font-medium">{t('onboarding.fileModel.title')}</p>
-      <pre
-        class="overflow-x-auto rounded bg-surface-200-800 p-3 text-xs leading-relaxed">{t(
+      <pre class="overflow-x-auto rounded bg-surface-200-800 p-3 text-xs leading-relaxed">{t(
           'onboarding.fileModel.body'
         )}</pre>
     </div>

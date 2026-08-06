@@ -43,8 +43,7 @@
 
   <section class="card preset-outlined-surface-200-800 space-y-2 p-4">
     <h3 class="h5">{t('help.fileModelTitle')}</h3>
-    <pre
-      class="overflow-x-auto rounded bg-surface-100-900 p-3 text-xs leading-relaxed">{t(
+    <pre class="overflow-x-auto rounded bg-surface-100-900 p-3 text-xs leading-relaxed">{t(
         'onboarding.fileModel.body'
       )}</pre>
   </section>
