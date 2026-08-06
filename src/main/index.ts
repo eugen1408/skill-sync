@@ -10,6 +10,8 @@ import { OfficialCatalog } from './sources/officialCatalog'
 import { DeeplinkHandler } from './deeplink'
 import { AppTray } from './tray'
 import { ConfigStore } from './config/ConfigStore'
+import { CONFIG_MIGRATIONS } from './config/migrations'
+import { mt, resolveLocale } from './i18n'
 import { JobRunner, type JobEmitter } from './jobs/JobRunner'
 import { AppUpdater } from './appUpdater'
 import { createSourceManager, GitCache, type SourceManager } from './sources'
@@ -192,6 +194,7 @@ app.whenReady().then(() => {
   void initEnvPath().catch((e) => logger.error('Не удалось инициализировать PATH для CLI', e))
 
   const configStore = new ConfigStore(join(app.getPath('userData'), 'config.json'), {
+    migrations: CONFIG_MIGRATIONS,
     events: { onError: (message, cause) => logger.error(message, cause) }
   })
 
@@ -226,7 +229,9 @@ app.whenReady().then(() => {
     }
   })
 
-  const gitCache = new GitCache(join(app.getPath('userData'), 'git-cache'))
+  const gitCache = new GitCache(join(app.getPath('userData'), 'git-cache'), () =>
+    resolveLocale(configStore.get().ui.language)
+  )
   const sourceManager = createSourceManager({ configStore, jobRunner, gitCache })
   sourceManager.onIndexed((result) => {
     send(IpcEvent.sourceIndexed, {
@@ -238,7 +243,7 @@ app.whenReady().then(() => {
     if (result.error) {
       notifications.add({
         type: 'source_unavailable',
-        title: 'Источник недоступен',
+        title: mt(resolveLocale(configStore.get().ui.language), 'source.unavailableTitle'),
         message: `${result.source.name}: ${result.error.message}`,
         sourceId: result.source.id
       })
@@ -265,8 +270,10 @@ app.whenReady().then(() => {
       if (result.status === 'failed') {
         notifications.add({
           type: 'install_error',
-          title: 'Ошибка установки',
-          message: result.error?.message ?? 'Установка не удалась',
+          title: mt(resolveLocale(configStore.get().ui.language), 'install.errorTitle'),
+          message:
+            result.error?.message ??
+            mt(resolveLocale(configStore.get().ui.language), 'install.errorFallback'),
           skillId: result.skillId
         })
       }
@@ -306,7 +313,9 @@ app.whenReady().then(() => {
   const registryReady = skillRegistry
     .init()
     .then(() => seedSourcesFromLock(sourceManager, skillRegistry, officialCatalog))
-    .then(() => { sourceManager.refreshAllNonOfficial() })
+    .then(() => {
+      sourceManager.refreshAllNonOfficial()
+    })
     .catch((err) => logger.error('Ошибка атрибуции установленных skills из lock', err))
   // Проверка при запуске стартует только после готовности реестра — иначе она
   // отработает по пустому набору и все skills останутся в статусе «Неизвестно».

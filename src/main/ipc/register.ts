@@ -1,11 +1,17 @@
 import { app, ipcMain, dialog, shell, BrowserWindow, type OpenDialogOptions } from 'electron'
 import { rmSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import * as path from 'node:path'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
-import { findLockEntry } from '../version'
+import { findLockEntry, parseOfficialRef } from '../version'
+import { mt, resolveLocale } from '../i18n'
+import type { Locale } from '@shared/i18n/messages'
+import {
+  resolveSourceSkillDir,
+  canonicalSkillPath,
+  pathContextFromSettings
+} from '../installer/paths'
 import { gitRepoWebUrl } from '@shared/domain/gitSource'
 import { IpcInvoke } from '@shared/ipc/channels'
 import type { ConfigPatch, CatalogQuery } from '@shared/ipc/contract'
@@ -47,12 +53,6 @@ export interface IpcDeps {
   onUiChanged?: () => void
 }
 
-/** Разбирает official sourceRef `owner/repo@slug` → { source, skillId }. */
-function parseOfficialRef(sourceRef: string): { source: string; skillId: string } | null {
-  const m = /^(.+)@([^@]+)$/.exec(sourceRef)
-  return m ? { source: m[1], skillId: m[2] } : null
-}
-
 /**
  * Регистрирует базовые IPC-обработчики (app / config / jobs).
  * Доменные обработчики (source:*, catalog:*, install:*, update:*, notifications:*)
@@ -75,6 +75,9 @@ export function registerIpc(deps: IpcDeps): void {
     officialBaseUrl,
     onUiChanged
   } = deps
+
+  /** Язык интерфейса из настроек — для текстов, которые рисует main (диалоги ОС). */
+  const locale = (): Locale => resolveLocale(configStore.get().ui.language)
 
   ipcMain.handle(IpcInvoke.app.getVersion, () => app.getVersion())
   ipcMain.handle(IpcInvoke.app.checkForUpdates, () => appUpdater.checkForUpdates())
@@ -126,7 +129,10 @@ export function registerIpc(deps: IpcDeps): void {
       const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null
       const boxOpts = {
         type: 'warning' as const,
-        buttons: ['Отмена', opts.confirmLabel ?? 'Продолжить'],
+        buttons: [
+          mt(locale(), 'common.cancel'),
+          opts.confirmLabel ?? mt(locale(), 'common.continue')
+        ],
         defaultId: 0,
         cancelId: 0,
         message: opts.message,
@@ -168,7 +174,7 @@ export function registerIpc(deps: IpcDeps): void {
     return skillRegistry.queryWith(query, skillRegistry.buildOfficialEntries(skills))
   })
   ipcMain.handle(IpcInvoke.catalog.get, (_e, id: string) => skillRegistry.get(id))
-    ipcMain.handle(IpcInvoke.catalog.refreshIndex, async () => {
+  ipcMain.handle(IpcInvoke.catalog.refreshIndex, async () => {
     sourceManager.refreshAllNonOfficial()
     await skillRegistry.refreshIndex()
   })
@@ -176,7 +182,7 @@ export function registerIpc(deps: IpcDeps): void {
     const entry = skillRegistry.get(skillId)
     if (!entry || entry.sourceType !== 'official') return null
     const ref = parseOfficialRef(entry.sourceRef)
-    return ref ? auditService.get(ref.source, ref.skillId) : null
+    return ref ? auditService.get(ref.ownerRepo, ref.slug) : null
   })
   ipcMain.handle(IpcInvoke.catalog.officialUrl, (_e, skillId: string) => {
     const entry = skillRegistry.get(skillId)
@@ -187,7 +193,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (!ref) return null
     // Карточка skill на skills.sh: {base}/{owner/repo}/{slug}.
     const base = officialBaseUrl().replace(/\/$/, '')
-    const path = `${ref.source}/${ref.skillId}`
+    const path = `${ref.ownerRepo}/${ref.slug}`
       .split('/')
       .map((seg) => encodeURIComponent(seg))
       .join('/')
@@ -201,9 +207,8 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcInvoke.catalog.canonicalPath, (_e, skillId: string) => {
     const entry = skillRegistry.get(skillId)
     if (!entry || !entry.installed) return null
-    // Общий каталог установки: {installDir|~}/.agents/skills/<name>.
-    const base = configStore.get().install.installDir || homedir()
-    return join(base, '.agents', 'skills', entry.name)
+    // Общий каталог установки — тот же расчёт, что у установщика (с учётом scope/installDir).
+    return canonicalSkillPath(pathContextFromSettings(configStore.get().install), entry.name)
   })
   ipcMain.handle(IpcInvoke.catalog.repoUrl, async (_e, skillId: string) => {
     const entry = skillRegistry.get(skillId)
@@ -212,6 +217,15 @@ export function registerIpc(deps: IpcDeps): void {
     let url = source?.type === 'git' ? source.config.url : null
     if (!url) url = (await findLockEntry(entry.name))?.sourceUrl ?? null
     return url ? gitRepoWebUrl(url) : null
+  })
+  ipcMain.handle(IpcInvoke.catalog.sourcePath, (_e, skillId: string) => {
+    // Папка skill в локальном источнике: {localPath}/{sourceRef}. Аналог «Открыть репозиторий»
+    // для локальных источников — открывает исходники, а не установленную копию.
+    const entry = skillRegistry.get(skillId)
+    if (!entry) return null
+    const source = sourceManager.get(entry.sourceId)
+    if (source?.type !== 'local' || !source.config.localPath) return null
+    return resolveSourceSkillDir(source.config.localPath, entry.sourceRef)
   })
 
   ipcMain.handle(IpcInvoke.shell.openExternal, (_e, url: string) => {
@@ -235,9 +249,12 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(IpcInvoke.install.reconcileAgents, async (_e, request: ReconcileAgentsRequest) => {
     return installerService.reconcile(request)
   })
-  ipcMain.handle(IpcInvoke.install.previewReconcile, async (_e, request: ReconcileAgentsRequest) => {
-    return installerService.previewReconcile(request)
-  })
+  ipcMain.handle(
+    IpcInvoke.install.previewReconcile,
+    async (_e, request: ReconcileAgentsRequest) => {
+      return installerService.previewReconcile(request)
+    }
+  )
   ipcMain.handle(IpcInvoke.install.previewInstall, async (_e, request: InstallRequest) => {
     return installerService.previewInstall(request)
   })

@@ -5,6 +5,7 @@ import type { AppError } from '@shared/domain/error'
 import { makeAppError } from '@shared/domain/error'
 import type { ConfigStore } from '../config/ConfigStore'
 import { resolveLocale, mt } from '../i18n'
+import type { Locale } from '@shared/i18n/messages'
 import type { JobRunner } from '../jobs/JobRunner'
 import { logger } from '../logger'
 import type { SourceAdapter, AddSourceInput } from './types'
@@ -28,17 +29,15 @@ function basename(p: string): string {
 
 import { formatRepoName } from '@shared/domain/gitSource'
 
-function defaultName(input: AddSourceInput): string {
+function defaultName(input: AddSourceInput, locale: Locale): string {
   if (input.name.trim()) return input.name.trim()
   if (input.type === 'local') {
-    return input.config.localPath 
-      ? basename(input.config.localPath) 
-      : mt(resolveLocale('system'), 'source.defaultLocalName' as any)
+    return input.config.localPath
+      ? basename(input.config.localPath)
+      : mt(locale, 'source.defaultLocalName')
   }
   if (input.type === 'git') {
-    return input.config.url 
-      ? formatRepoName(input.config.url) 
-      : mt(resolveLocale('system'), 'source.defaultGitName' as any)
+    return input.config.url ? formatRepoName(input.config.url) : mt(locale, 'source.defaultGitName')
   }
   return 'skills.sh'
 }
@@ -63,22 +62,29 @@ export class SourceManager {
     })
   }
 
-  /** Запускает watch для включённых локальных источников с watch=true. */
+  /**
+   * Нормализует статусы после старта и запускает watch для локальных источников с watch=true.
+   *
+   * `status: 'indexing'` персистится в config.json, поэтому выход/падение приложения во время
+   * индексации оставлял источник навсегда в состоянии «Индексация» — при старте ни одна задача
+   * его уже не завершит. Считаем такое состояние прерванным: источник, который успешно
+   * индексировался ранее, возвращаем в `ok`, остальные помечаем ошибкой с понятной причиной.
+   */
   init(): void {
-    let changed = false
-    const migratedSources = this.list().map((source) => {
-      if (source.type === 'git' && source.config.url) {
-        const correctName = formatRepoName(source.config.url)
-        if (source.name !== correctName) {
-          changed = true
-          return { ...source, name: correctName }
-        }
-      }
-      return source
-    })
-
-    if (changed) {
-      this.configStore.update({ sources: migratedSources })
+    const stuck = this.list().filter((s) => s.status === 'indexing')
+    if (stuck.length > 0) {
+      const locale = this.locale()
+      const sources = this.list().map((source) =>
+        source.status === 'indexing'
+          ? {
+              ...source,
+              status: source.lastIndexedAt ? ('ok' as const) : ('error' as const),
+              lastError: source.lastIndexedAt ? null : mt(locale, 'source.indexingNotFinished')
+            }
+          : source
+      )
+      this.configStore.update({ sources })
+      logger.info(`Сброшен незавершённый статус индексации: ${stuck.length}`)
     }
 
     for (const source of this.list()) {
@@ -142,7 +148,7 @@ export class SourceManager {
     const source: Source = {
       id: randomUUID(),
       type: input.type,
-      name: defaultName(input),
+      name: defaultName(input, this.locale()),
       enabled: true,
       config: {
         url: input.config.url ?? null,
@@ -170,7 +176,6 @@ export class SourceManager {
     this.syncWatch(source)
     return source
   }
-
 
   /** Запускает переиндексацию всех включённых неофициальных источников (Git/Local). */
   refreshAllNonOfficial(): void {
@@ -228,6 +233,11 @@ export class SourceManager {
     const adapter = this.requireAdapter(source.type)
     this.updateSource(id, (s) => ({ ...s, status: 'indexing', lastError: null }))
 
+    // Причина падения индексации: JobRunner отдаёт наружу только null, а пользователю нужен
+    // текст ошибки (напр. «git fetch не удался: …»), иначе в источнике висит бесполезное
+    // «Индексация не завершена» без шанса понять причину.
+    let failure: { message: string; details?: unknown } | null = null
+
     const { jobId, promise } = this.jobRunner.start(
       source.type === 'official' || source.type === 'git' ? 'source.refresh' : 'source.index',
       async (ctx) => {
@@ -235,6 +245,9 @@ export class SourceManager {
           return await adapter.listSkills(source, ctx)
         } catch (err: any) {
           const msg = err?.message || String(err)
+          const stderr = typeof err?.details?.stderr === 'string' ? err.details.stderr : null
+          const cause = typeof err?.cause === 'string' ? err.cause : err?.cause?.message
+          failure = { message: [msg, stderr || cause].filter(Boolean).join(': '), details: err }
           if (err && typeof err === 'object' && 'code' in err) {
             throw { ...err, message: `[${source.name}] ${msg}` }
           }
@@ -243,30 +256,44 @@ export class SourceManager {
       }
     )
 
-    void promise.then((skills) => {
-      if (skills === null) {
-        // Задача завершилась ошибкой/отменой — JobRunner уже эмитил job:error.
-        const failed = this.updateSource(id, (s) => ({
+    void promise
+      .then((skills) => {
+        // Источник могли удалить, пока шла индексация: updateSource бросил бы «не найден»
+        // внутри неотловленного промиса (unhandled rejection), а кэш наполнился бы skills
+        // удалённого источника.
+        if (!this.get(id)) {
+          this.skillsCache.delete(id)
+          return
+        }
+        if (skills === null) {
+          // Задача завершилась ошибкой/отменой — JobRunner уже эмитил job:error.
+          const generic = mt(this.locale(), 'source.indexingNotFinished')
+          const reason = failure?.message || generic
+          if (failure) {
+            logger.warn(`Индексация источника не удалась: ${source.name}`, failure.details)
+          }
+          const failed = this.updateSource(id, (s) => ({
+            ...s,
+            status: 'error',
+            lastError: reason
+          }))
+          this.emitIndexed({
+            source: failed,
+            skills: [],
+            error: makeAppError('SOURCE_UNAVAILABLE', reason)
+          })
+          return
+        }
+        this.skillsCache.set(id, skills)
+        const ok = this.updateSource(id, (s) => ({
           ...s,
-          status: 'error',
-          lastError: mt(resolveLocale(this.configStore.get().ui.language), 'source.indexingNotFinished' as any)
+          status: 'ok',
+          lastError: null,
+          lastIndexedAt: new Date().toISOString()
         }))
-        this.emitIndexed({
-          source: failed,
-          skills: [],
-          error: makeAppError('SOURCE_UNAVAILABLE', mt(resolveLocale(this.configStore.get().ui.language), 'source.indexingNotFinished' as any))
-        })
-        return
-      }
-      this.skillsCache.set(id, skills)
-      const ok = this.updateSource(id, (s) => ({
-        ...s,
-        status: 'ok',
-        lastError: null,
-        lastIndexedAt: new Date().toISOString()
-      }))
-      this.emitIndexed({ source: ok, skills, error: null })
-    })
+        this.emitIndexed({ source: ok, skills, error: null })
+      })
+      .catch((err) => logger.error(`Не удалось применить результат индексации: ${id}`, err))
 
     return jobId
   }
@@ -299,6 +326,11 @@ export class SourceManager {
     } else {
       this.watcher.unwatch(source.id)
     }
+  }
+
+  /** Локаль из настроек приложения (а не из ОС): пользователь выбирает язык в UI. */
+  private locale(): Locale {
+    return resolveLocale(this.configStore.get().ui.language)
   }
 
   private updateSource(id: string, patch: (s: Source) => Source): Source {

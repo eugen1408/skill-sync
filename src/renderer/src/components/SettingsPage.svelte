@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { KNOWN_AGENTS } from '@shared/domain/agent'
+  import { canonicalDirAgents, selectableGlobalAgents } from '@shared/domain/agent'
   import type { UpdateSettings } from '@shared/domain/config'
   import { Switch } from '@skeletonlabs/skeleton-svelte'
   import { onMount } from 'svelte'
@@ -38,9 +38,8 @@
   let tokenSet = $state(false)
   let tokenInput = $state('')
   let installedAgentIds = $state<string[]>([])
-  const globalAgents = $derived(
-    KNOWN_AGENTS.filter((a) => a.globalDir && !a.globalDir.endsWith('agents/skills'))
-  )
+  // Агенты, которым нужен явный выбор: канонический `.agents/skills` они не читают.
+  const globalAgents = $derived(selectableGlobalAgents())
   const installedAgents = $derived(globalAgents.filter((a) => installedAgentIds.includes(a.id)))
   const uninstalledAgents = $derived(globalAgents.filter((a) => !installedAgentIds.includes(a.id)))
   onMount(async () => {
@@ -256,30 +255,13 @@
               'Следующие агенты по умолчанию автоматически читают скилы из папки'}
             <code>.agents/skills</code>:
             <span class="opacity-80">
-              {KNOWN_AGENTS.filter((a) => a.globalDir && a.globalDir.endsWith('agents/skills'))
+              {canonicalDirAgents()
                 .map((a) => a.label)
                 .join(', ')}.
             </span>
           </div>
         </details>
       </div>
-      <!-- TODO: Implement Project Scopes -->
-      {#if false}
-        <label class="flex items-center gap-2">
-          <span class="text-sm">{t('settings.installScope')}</span>
-          <select
-            class="select max-w-40 ps-3 pr-8"
-            value={cfg.install.scope}
-            onchange={(e) =>
-              config.update({
-                install: { ...cfg.install, scope: e.currentTarget.value as 'global' | 'project' }
-              })}
-          >
-            <option value="global">{t('scope.global')}</option>
-            <option value="project">{t('scope.project')}</option>
-          </select>
-        </label>
-      {/if}
     </section>
 
     <section class="card preset-outlined-surface-200-800 space-y-3 p-4">
@@ -416,14 +398,16 @@
             value={cfg.install.cliPath ?? ''}
             onchange={(e) => saveCliPath(e.currentTarget.value || null)}
           />
-          <button class="btn btn-sm preset-tonal shrink-0" disabled={cliChecking} onclick={checkCli}>
+          <button
+            class="btn btn-sm preset-tonal shrink-0"
+            disabled={cliChecking}
+            onclick={checkCli}
+          >
             {cliChecking ? t('settings.cliChecking') : t('settings.cliCheck')}
           </button>
         </div>
         {#if cliCheckResult}
-          <p
-            class="text-xs {cliCheckResult.ok ? 'text-success-600-400' : 'text-error-600-400'}"
-          >
+          <p class="text-xs {cliCheckResult.ok ? 'text-success-600-400' : 'text-error-600-400'}">
             {cliCheckResult.ok
               ? t('settings.cliOk', { version: cliCheckResult.version })
               : `${t('settings.cliFailed')}: ${cliCheckResult.version}`}

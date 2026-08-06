@@ -17,6 +17,8 @@ export {
   removeGlobalLockEntry,
   updateGlobalLockEntries
 } from './lock'
+export { parseOfficialRef, parseGithubRepo, skillFolderPath } from './parseRepo'
+export type { OfficialRef, RepoRef } from './parseRepo'
 
 /**
  * Собирает VersionResolver с приоритетом по умолчанию:

@@ -21,6 +21,12 @@ export interface NotificationCenterOptions {
  * Центр уведомлений: история в памяти + рассылка в renderer + опциональное нативное
  * OS-уведомление (эпик Q-05). Дедуп по (type, skillId, dedupeKey) для update_available.
  */
+/**
+ * Предел на число ключей дедупа. Set рос неограниченно: длинная сессия в трее с
+ * расписанием проверок добавляет ключ на каждую (skill, версия) и никогда не освобождает.
+ */
+const MAX_DEDUPE_KEYS = 1000
+
 export class NotificationCenter {
   private readonly items: AppNotification[] = []
   private readonly recentKeys = new Set<string>()
@@ -36,6 +42,12 @@ export class NotificationCenter {
       const key = `${input.type}:${input.skillId ?? ''}:${dedupeKey}`
       if (this.recentKeys.has(key)) return null
       this.recentKeys.add(key)
+      // Set сохраняет порядок вставки — вытесняем самые старые ключи.
+      while (this.recentKeys.size > MAX_DEDUPE_KEYS) {
+        const oldest = this.recentKeys.values().next().value
+        if (oldest === undefined) break
+        this.recentKeys.delete(oldest)
+      }
     }
 
     const notification: AppNotification = {
@@ -76,5 +88,8 @@ export class NotificationCenter {
 
   clear(): void {
     this.items.length = 0
+    // Без сброса дедупа очистка истории делала подавленные уведомления невозвратимыми:
+    // «доступна новая версия» для той же версии больше никогда бы не пришло.
+    this.recentKeys.clear()
   }
 }

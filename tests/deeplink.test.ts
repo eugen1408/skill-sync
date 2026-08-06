@@ -6,7 +6,7 @@ describe('parseDeeplink', () => {
     expect(parseDeeplink('skill://github.com/vercel-labs/agent-skills')).toMatchObject({
       url: 'https://github.com/vercel-labs/agent-skills',
       authMode: 'https',
-      name: 'agent-skills'
+      name: 'vercel-labs/agent-skills'
     })
   })
 
@@ -14,14 +14,14 @@ describe('parseDeeplink', () => {
     expect(parseDeeplink('skill://git@github.com:vercel-labs/agent-skills.git')).toMatchObject({
       url: 'git@github.com:vercel-labs/agent-skills.git',
       authMode: 'ssh',
-      name: 'agent-skills'
+      name: 'vercel-labs/agent-skills'
     })
   })
 
   it('обрезает хвостовые слэши от OS-обработчиков', () => {
     expect(parseDeeplink('skill://github.com/o/repo/')).toMatchObject({
       url: 'https://github.com/o/repo',
-      name: 'repo'
+      name: 'o/repo'
     })
   })
 

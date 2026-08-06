@@ -115,9 +115,7 @@
   const appUpdateManual = $derived(config.appUpdate?.state === 'manual-download')
 
   // Онбординг первого запуска: показываем, пока пользователь его не закрыл (флаг в конфиге).
-  const showOnboarding = $derived(
-    config.config != null && !config.config.ui.onboardingDismissed
-  )
+  const showOnboarding = $derived(config.config != null && !config.config.ui.onboardingDismissed)
   function dismissOnboarding(): void {
     const cfg = config.config
     if (!cfg) return
@@ -174,7 +172,11 @@
       <span class="flex-1"
         >{t('app.updateManualBanner', { version: config.appUpdate?.version ?? '' })}</span
       >
-      <button class="btn btn-sm preset-filled" onclick={() => api.shell.openExternal('https://github.com/eugen1408/skill-sync/releases/latest')}>
+      <button
+        class="btn btn-sm preset-filled"
+        onclick={() =>
+          api.shell.openExternal('https://github.com/eugen1408/skill-sync/releases/latest')}
+      >
         {t('app.download')}
       </button>
     </div>
@@ -207,7 +209,11 @@
     </nav>
 
     <div class="flex flex-1 overflow-hidden">
-      <main class="overflow-auto bg-surface-base {ui.view === 'catalog' && ui.detailId ? 'w-[40%] flex-none' : 'flex-1'}">
+      <main
+        class="overflow-auto bg-surface-base {ui.view === 'catalog' && ui.detailId
+          ? 'w-[40%] flex-none'
+          : 'flex-1'}"
+      >
         {#if ui.view === 'catalog'}
           <CatalogPage />
         {:else if ui.view === 'sources'}

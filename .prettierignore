@@ -4,3 +4,6 @@ dist
 input
 specs
 package-lock.json
+# Сгенерированные/вендорные ассеты — форматировать нечего, но diff огромный.
+src/renderer/src/assets/devicon
+src/renderer/src/lib/devicon-map.json

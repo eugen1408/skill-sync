@@ -1,7 +1,41 @@
+<script lang="ts" module>
+  // Наборы-константы на уровне модуля: внутри $derived они пересоздавались на каждый
+  // ререндер каждой карточки.
+  const LINE_ONLY = new Set(['detaspace', 'dot', 'tomcat'])
+  const ORIGINAL_ONLY = new Set([
+    'algolia',
+    'blender',
+    'codeac',
+    'contao',
+    'electron',
+    'emacs',
+    'express',
+    'feathersjs',
+    'fortran',
+    'ghost',
+    'ionic',
+    'mongoose',
+    'nuget',
+    'purescript',
+    'reactnative',
+    'ros',
+    'shopware',
+    'stylus',
+    'tensorflow',
+    'threejs',
+    'unix',
+    'webflow'
+  ])
+</script>
+
 <script lang="ts">
   import { getIconForSkill } from '../lib/deviconMatcher'
 
-  let { skillId, description, class: className = '' } = $props<{
+  let {
+    skillId,
+    description,
+    class: className = ''
+  } = $props<{
     skillId: string
     description?: string | null
     class?: string
@@ -12,16 +46,9 @@
 
   let suffix = $derived.by(() => {
     if (!iconName) return ''
-    const lineOnly = ['detaspace', 'dot', 'tomcat']
-    if (lineOnly.includes(iconName)) return 'line'
+    if (LINE_ONLY.has(iconName)) return 'line'
 
-    const originalOnly = [
-      'algolia', 'blender', 'codeac', 'contao', 'electron', 'emacs',
-      'express', 'feathersjs', 'fortran', 'ghost', 'ionic', 'mongoose',
-      'nuget', 'purescript', 'reactnative', 'ros', 'shopware', 'stylus',
-      'tensorflow', 'threejs', 'unix', 'webflow'
-    ]
-    if (originalOnly.includes(iconName)) return 'original'
+    if (ORIGINAL_ONLY.has(iconName)) return 'original'
 
     return 'plain'
   })

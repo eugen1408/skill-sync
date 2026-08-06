@@ -51,8 +51,10 @@ const api: IpcApi = {
       ipcRenderer.invoke(IpcInvoke.source.setEnabled, id, enabled),
     refresh: (id: string) => ipcRenderer.invoke(IpcInvoke.source.refresh, id),
     listSkills: (id: string) => ipcRenderer.invoke(IpcInvoke.source.listSkills, id),
-    hideSkill: (id: string, skillName: string) => ipcRenderer.invoke(IpcInvoke.source.hideSkill, id, skillName),
-    restoreHiddenSkills: (id: string) => ipcRenderer.invoke(IpcInvoke.source.restoreHiddenSkills, id)
+    hideSkill: (id: string, skillName: string) =>
+      ipcRenderer.invoke(IpcInvoke.source.hideSkill, id, skillName),
+    restoreHiddenSkills: (id: string) =>
+      ipcRenderer.invoke(IpcInvoke.source.restoreHiddenSkills, id)
   },
   catalog: {
     query: (query: CatalogQuery) => ipcRenderer.invoke(IpcInvoke.catalog.query, query),
@@ -63,7 +65,8 @@ const api: IpcApi = {
     readme: (skillId: string) => ipcRenderer.invoke(IpcInvoke.catalog.readme, skillId),
     canonicalPath: (skillId: string) =>
       ipcRenderer.invoke(IpcInvoke.catalog.canonicalPath, skillId),
-    repoUrl: (skillId: string) => ipcRenderer.invoke(IpcInvoke.catalog.repoUrl, skillId)
+    repoUrl: (skillId: string) => ipcRenderer.invoke(IpcInvoke.catalog.repoUrl, skillId),
+    sourcePath: (skillId: string) => ipcRenderer.invoke(IpcInvoke.catalog.sourcePath, skillId)
   },
   install: {
     run: (request: InstallRequest) => ipcRenderer.invoke(IpcInvoke.install.run, request),

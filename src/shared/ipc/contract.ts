@@ -128,6 +128,8 @@ export interface IpcApi {
     canonicalPath(skillId: string): Promise<string | null>
     /** Веб-URL git-репозитория skill (SSH→HTTPS). null — не git / не определён. */
     repoUrl(skillId: string): Promise<string | null>
+    /** Папка skill в локальном источнике на диске. null — источник не локальный. */
+    sourcePath(skillId: string): Promise<string | null>
   }
   install: {
     /** Запускает установку skill; возвращает jobId (результат — событие onInstallResult). */

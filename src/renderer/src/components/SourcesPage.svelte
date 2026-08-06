@@ -1,5 +1,5 @@
 <script lang="ts">
-import { OFFICIAL_SOURCE_ID, getSourceDomain } from '@shared/domain/source'
+  import { OFFICIAL_SOURCE_ID, getSourceDomain } from '@shared/domain/source'
   import { gitRepoWebUrl } from '@shared/domain/gitSource'
   import { Switch } from '@skeletonlabs/skeleton-svelte'
   import { api } from '../lib/api'
@@ -20,8 +20,6 @@ import { OFFICIAL_SOURCE_ID, getSourceDomain } from '@shared/domain/source'
     return 'preset-tonal'
   }
 
-
-
   const groupedSources = $derived.by(() => {
     const map = new Map<string, typeof sources.items>()
     for (const s of sources.items) {
@@ -35,7 +33,9 @@ import { OFFICIAL_SOURCE_ID, getSourceDomain } from '@shared/domain/source'
   function toggleAutoUpdate(domain: string, checked: boolean): void {
     const current = config.config?.update.autoUpdateDomains ?? []
     const next = checked ? [...current, domain] : current.filter((d) => d !== domain)
-    void config.update({ update: { ...$state.snapshot(config.config!.update), autoUpdateDomains: next } })
+    void config.update({
+      update: { ...$state.snapshot(config.config!.update), autoUpdateDomains: next }
+    })
   }
 
   async function confirmRemoveSource(sourceId: string, name: string) {
@@ -60,9 +60,11 @@ import { OFFICIAL_SOURCE_ID, getSourceDomain } from '@shared/domain/source'
     {:else}
       {#each groupedSources as [domain, group] (domain)}
         <div class="card preset-outlined-surface-200-800 p-0 overflow-hidden">
-          <details class="group" 
-                   open={ui.sourcesGroupsOpen[domain] !== false}
-                   ontoggle={(e) => ui.sourcesGroupsOpen[domain] = e.currentTarget.open}>
+          <details
+            class="group"
+            open={ui.sourcesGroupsOpen[domain] !== false}
+            ontoggle={(e) => (ui.sourcesGroupsOpen[domain] = e.currentTarget.open)}
+          >
             <summary
               class="flex items-center justify-between p-4 cursor-pointer hover:preset-tonal-surface"
             >
@@ -70,8 +72,8 @@ import { OFFICIAL_SOURCE_ID, getSourceDomain } from '@shared/domain/source'
                 <Favicon {domain} class="w-5 h-5 rounded-sm" />
                 <span class="font-bold text-lg">{domain}</span>
               </div>
-              <div 
-                class="flex items-center gap-4 shrink-0" 
+              <div
+                class="flex items-center gap-4 shrink-0"
                 role="button"
                 tabindex="0"
                 onclick={(e) => {
@@ -84,12 +86,16 @@ import { OFFICIAL_SOURCE_ID, getSourceDomain } from '@shared/domain/source'
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault()
                     e.stopPropagation()
-                    const isChecked = (config.config?.update.autoUpdateDomains ?? []).includes(domain)
+                    const isChecked = (config.config?.update.autoUpdateDomains ?? []).includes(
+                      domain
+                    )
                     toggleAutoUpdate(domain, !isChecked)
                   }
                 }}
               >
-                <div class="pointer-events-none flex items-center gap-2 text-sm font-normal opacity-80 hover:opacity-100 cursor-pointer">
+                <div
+                  class="pointer-events-none flex items-center gap-2 text-sm font-normal opacity-80 hover:opacity-100 cursor-pointer"
+                >
                   <span class="hidden sm:inline">{t('settings.update.autoUpdate')}</span>
                   <Switch
                     checked={(config.config?.update.autoUpdateDomains ?? []).includes(domain)}
@@ -100,7 +106,11 @@ import { OFFICIAL_SOURCE_ID, getSourceDomain } from '@shared/domain/source'
                   </Switch>
                 </div>
               </div>
-              <Icon name="chevron" class="transition-transform group-open:rotate-180 ml-4" size={20} />
+              <Icon
+                name="chevron"
+                class="transition-transform group-open:rotate-180 ml-4"
+                size={20}
+              />
             </summary>
             <div class="border-t border-surface-200-800">
               {#each group as source (source.id)}
@@ -156,7 +166,10 @@ import { OFFICIAL_SOURCE_ID, getSourceDomain } from '@shared/domain/source'
                       <button
                         class="btn btn-sm preset-tonal"
                         onclick={() =>
-                          toasts.guard(() => window.api.source.restoreHiddenSkills(source.id), t('common.error'))}
+                          toasts.guard(
+                            () => api.source.restoreHiddenSkills(source.id),
+                            t('common.error')
+                          )}
                       >
                         {t('action.restoreHidden')} ({source.config.hiddenSkills.length})
                       </button>

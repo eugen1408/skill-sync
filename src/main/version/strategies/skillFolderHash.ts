@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import type { ResolveContext, VersionStrategy, VersionPorts } from '../types'
-import { parseGithubRepo } from '../parseRepo'
+import { parseGithubRepo, skillFolderPath } from '../parseRepo'
 import { parseSemver } from '../semver'
 
 const COMMIT_SHA_RE = /^[0-9a-f]{7,40}$/i
@@ -16,7 +16,7 @@ function isPinnedRef(ref: string | null | undefined): boolean {
 
 /** Каталог папки skill внутри клона: `localDir` + путь skillPath без хвоста `SKILL.md`. */
 function skillFolderInClone(localDir: string, skillPath: string | null): string {
-  const rel = (skillPath ?? '').replace(/\/?SKILL\.md$/i, '').replace(/\/$/, '')
+  const rel = skillFolderPath(skillPath)
   return rel ? join(localDir, rel) : localDir
 }
 

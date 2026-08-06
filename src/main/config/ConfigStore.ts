@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { homedir } from 'node:os'
+import { dirname } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import type { AppConfig } from '@shared/domain/config'
 import { CONFIG_SCHEMA_VERSION, defaultConfig } from '@shared/domain/config'
 import type { ConfigPatch } from '@shared/ipc/contract'
+import { globalLockPath } from '../agentPaths'
 
 /** Функция миграции конфигурации с версии N на N+1. */
 export type Migration = (raw: Record<string, unknown>) => Record<string, unknown>
@@ -48,12 +48,9 @@ export class ConfigStore {
   private load(): AppConfig {
     if (!existsSync(this.filePath)) {
       const fresh = defaultConfig()
-      
+
       try {
-        const xdgStateHome = process.env.XDG_STATE_HOME
-        const lockPath = xdgStateHome
-          ? join(xdgStateHome, 'skills', '.skill-lock.json')
-          : join(homedir(), '.agents', '.skill-lock.json')
+        const lockPath = globalLockPath()
 
         if (existsSync(lockPath)) {
           const lock = JSON.parse(readFileSync(lockPath, 'utf8'))

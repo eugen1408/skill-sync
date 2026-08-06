@@ -1,6 +1,8 @@
 import { normalizeSkillKey } from '@shared/domain/skill'
 import type { GitAuthMode } from '@shared/domain/source'
+import { isSshUrl, isRemoteUrl, gitHost, formatRepoName } from '@shared/domain/gitSource'
 import type { LockEntry } from '../version'
+import { parseGithubRepo, skillFolderPath } from '../version/parseRepo'
 
 /** Git-источник, который нужно гарантировать (добавить, если отсутствует) при инициализации. */
 export interface EnsureGitSource {
@@ -32,43 +34,37 @@ export interface LockAttributionResult {
  */
 export type RepoClassifier = (ownerRepo: string, skillName: string) => Promise<boolean | null>
 
-function isSshUrl(url: string): boolean {
-  return /^git@/i.test(url) || /^ssh:\/\//i.test(url)
-}
-
-function hostOf(url: string): string | null {
-  const m = /^https?:\/\/([^/]+)/i.exec(url)
-  return m ? m[1].toLowerCase() : null
-}
-
-/** basename репозитория без `.git` (для имени источника). */
-function repoName(url: string): string {
-  const part =
-    url
-      .replace(/\.git$/i, '')
-      .split(/[/:]/)
-      .filter(Boolean)
-      .pop() ?? url
-  return part
-}
-
 /** Путь папки skill внутри репозитория из `skillPath` (`a/b/SKILL.md` → `a/b`, корень → `.`). */
 function skillFolderRef(skillPath: string | undefined): string {
-  if (!skillPath) return '.'
-  const dir = skillPath.replace(/\\/g, '/').replace(/\/?SKILL\.md$/i, '')
-  return dir === '' ? '.' : dir
+  return skillFolderPath(skillPath) ?? '.'
+}
+
+/**
+ * `owner/repo` для проверки в skills.sh. Поле `source` в lock не всегда содержит репозиторий
+ * (у испорченных записей там оказывалось `installed`), поэтому предпочитаем разбор URL.
+ */
+function ownerRepoOf(entry: LockEntry): string {
+  const parsed = parseGithubRepo(entry.sourceUrl ?? null)
+  return parsed ? `${parsed.owner}/${parsed.repo}` : entry.source
 }
 
 /** Однозначно custom git (без обращения к skills.sh): SSH / не-github / `sourceType: git`. */
 function isDefiniteGit(entry: LockEntry): boolean {
   const url = entry.sourceUrl ?? ''
-  return entry.sourceType.toLowerCase() === 'git' || isSshUrl(url) || hostOf(url) !== 'github.com'
+  return entry.sourceType.toLowerCase() === 'git' || isSshUrl(url) || gitHost(url) !== 'github.com'
 }
 
-/** Является ли запись кандидатом на атрибуцию (иначе — локальный skill). */
+/**
+ * Является ли запись кандидатом на атрибуцию (иначе — локальный skill).
+ *
+ * `sourceType: local` при наличии удалённого `sourceUrl` — не локальный skill, а испорченная
+ * запись: так её перезаписывал апдейтер для скилов, попавших в «осиротевшую» корзину
+ * (`source: installed`, `sourceType: local`). Ориентируемся на URL, иначе skill навсегда
+ * оставался бы «локальным», хотя стоит из github/skills.sh.
+ */
 function isAttributable(entry: LockEntry): boolean {
   if (!entry.sourceUrl) return false
-  if (entry.sourceType.toLowerCase() === 'local') return false
+  if (entry.sourceType.toLowerCase() === 'local') return isRemoteUrl(entry.sourceUrl)
   return true
 }
 
@@ -100,7 +96,7 @@ export async function buildLockAttribution(
   await Promise.all(
     githubUrls.map(async (url) => {
       const { name, entry } = byUrl.get(url)!
-      const published = await classifier(entry.source, name)
+      const published = await classifier(ownerRepoOf(entry), name)
       // Q8-02: точно не найдено → git; найдено или не удалось определить (null) → official.
       kindByUrl.set(url, published === false ? 'git' : 'official')
     })
@@ -119,7 +115,7 @@ export async function buildLockAttribution(
           url,
           ref: entry.ref ?? null,
           authMode: isSshUrl(url) ? 'ssh' : 'https',
-          name: repoName(url)
+          name: formatRepoName(url)
         })
       }
       attribution.set(slug, {
@@ -131,7 +127,7 @@ export async function buildLockAttribution(
       attribution.set(slug, {
         sourceKind: 'official',
         sourceUrl: null,
-        sourceRef: `${entry.source}@${slug}`
+        sourceRef: `${ownerRepoOf(entry)}@${slug}`
       })
     }
   }

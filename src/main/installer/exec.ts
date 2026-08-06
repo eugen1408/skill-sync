@@ -1,10 +1,16 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
 import type { InstallScope } from '@shared/domain/config'
 import type { JobContext } from '../jobs/JobRunner'
 import { makeAppError } from '@shared/domain/error'
 import type { CliCheckResult } from '@shared/domain/install'
 import { cleanCliOutput } from './cleanCliOutput'
 import { resolveBinary, resolvedPath } from './resolvePath'
+
+const execFileAsync = promisify(execFile)
+
+/** Таймаут одной git-операции по умолчанию. */
+const GIT_TIMEOUT_MS = 120_000
 
 /** Зафиксированная версия CLI (Q-03): обновляется осознанно вместе с релизами приложения. */
 export const PINNED_SKILLS_VERSION = '1.5.14'
@@ -82,9 +88,15 @@ export function runCli(
     })
     let output = ''
     let errOutput = ''
+    let killTimer: ReturnType<typeof setTimeout> | null = null
     const onAbort = (): void => {
       child.kill('SIGTERM')
-      setTimeout(() => child.kill('SIGKILL'), 2000)
+      // Таймер обязательно снимаем в close/error, иначе SIGKILL летит в уже отработавший pid.
+      killTimer = setTimeout(() => child.kill('SIGKILL'), 2000)
+    }
+    const cleanup = (): void => {
+      ctx.signal.removeEventListener('abort', onAbort)
+      if (killTimer) clearTimeout(killTimer)
     }
     ctx.signal.addEventListener('abort', onAbort, { once: true })
 
@@ -98,7 +110,7 @@ export function runCli(
     child.stdout.on('data', (chunk: Buffer) => onData(chunk.toString(), 'out'))
     child.stderr.on('data', (chunk: Buffer) => onData(chunk.toString(), 'err'))
     child.on('error', (err: NodeJS.ErrnoException) => {
-      ctx.signal.removeEventListener('abort', onAbort)
+      cleanup()
       const notFound = err.code === 'ENOENT'
       const suggestion = notFound
         ? `Не найден исполняемый файл «${command}». Установите Node.js/skills или укажите путь к CLI в Настройках → «Путь к исполняемому файлу skills».`
@@ -121,10 +133,47 @@ export function runCli(
       )
     })
     child.on('close', (code) => {
-      ctx.signal.removeEventListener('abort', onAbort)
+      cleanup()
       resolve({ code, output, stderr: tail(errOutput), command: resolvedCommand })
     })
   })
+}
+
+/**
+ * Абсолютный путь к git (если найден в расширенном PATH) — тогда spawn не перебирает PATH
+ * и одна битая запись в нём не может уронить запуск целиком (см. isSanePathEntry).
+ */
+export function gitBinary(): string {
+  return resolveBinary('git') ?? 'git'
+}
+
+/** Окружение для git: расширенный PATH — GUI-приложение macOS не наследует shell-PATH. */
+export function gitEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, PATH: resolvedPath() }
+}
+
+export interface RunGitOptions {
+  cwd?: string
+  signal?: AbortSignal
+  timeout?: number
+}
+
+/**
+ * Единая точка запуска git. Раньше каждый вызывающий собирал spawn сам, и `version/ports.ts`
+ * забыл про расширенный PATH — в приложении, запущенном из Finder, git не находился, ошибки
+ * глотались, и все стратегии версий молча отдавали пустой результат («Неизвестно» у всех skills).
+ */
+export function runGit(
+  args: string[],
+  options: RunGitOptions = {}
+): Promise<{ stdout: string; stderr: string }> {
+  return execFileAsync(gitBinary(), args, {
+    cwd: options.cwd,
+    signal: options.signal,
+    timeout: options.timeout ?? GIT_TIMEOUT_MS,
+    env: gitEnv(),
+    maxBuffer: 32 * 1024 * 1024
+  }).then(({ stdout, stderr }) => ({ stdout: String(stdout), stderr: String(stderr) }))
 }
 
 /** Готовит окружение для запуска CLI (неинтерактивно, опциональный npm-registry). */
@@ -149,9 +198,7 @@ export function cliEnv(npmRegistry: string | null): NodeJS.ProcessEnv {
 export function checkCliVersion(cliPath: string | null): Promise<CliCheckResult> {
   const isWin = process.platform === 'win32'
   const baseCmd = cliPath ?? (isWin ? 'npx.cmd' : 'npx')
-  const args = cliPath
-    ? ['--version']
-    : ['-y', `skills@${PINNED_SKILLS_VERSION}`, '--version']
+  const args = cliPath ? ['--version'] : ['-y', `skills@${PINNED_SKILLS_VERSION}`, '--version']
   const command = resolveBinary(baseCmd) ?? baseCmd
   return new Promise((resolve) => {
     const child = spawn(command, args, {
@@ -175,7 +222,11 @@ export function checkCliVersion(cliPath: string | null): Promise<CliCheckResult>
       const lastLine = (line: string): string =>
         line.trim().split('\n').filter(Boolean).slice(-1)[0] ?? ''
       if (code === 0) {
-        resolve({ ok: true, version: lastLine(cleanCliOutput(out) || cleanCliOutput(err)) || 'ok', error: '' })
+        resolve({
+          ok: true,
+          version: lastLine(cleanCliOutput(out) || cleanCliOutput(err)) || 'ok',
+          error: ''
+        })
       } else {
         resolve({ ok: false, version: '', error: lastLine(cleanCliOutput(err)) || `код ${code}` })
       }

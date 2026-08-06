@@ -1,4 +1,3 @@
-import { homedir } from 'node:os'
 import type {
   InstallRequest,
   InstallResult,
@@ -26,7 +25,7 @@ import {
   agentLinkTargets,
   agentSkillPath,
   canonicalSkillPath,
-  defaultPathContext,
+  pathContextFromSettings,
   isCanonicalAgentDir,
   type PathContext
 } from './paths'
@@ -357,9 +356,9 @@ export class InstallerService {
   }
 
   private pathContext(scope: InstallRequest['scope']): PathContext {
-    const ctx = defaultPathContext(scope)
-    ctx.home = homedir()
-    ctx.installDir = this.deps.configStore.get().install.installDir
-    return ctx
+    return pathContextFromSettings({
+      scope,
+      installDir: this.deps.configStore.get().install.installDir
+    })
   }
 }

@@ -19,20 +19,15 @@ import { installFromFolder } from '../src/main/installer/fileInstall'
 import type { PathContext } from '../src/main/installer/paths'
 import type { ResolvedInstall } from '../src/main/installer/types'
 import type { JobContext } from '../src/main/jobs/JobRunner'
-import { getAgent } from '../src/shared/domain/agent'
+import { getAgent, KNOWN_AGENTS } from '../src/shared/domain/agent'
+import { makeJobContext } from './helpers/job'
 import type { Source, SourceType } from '../src/shared/domain/source'
 
 const CLAUDE = getAgent('claude-code')!
 const CURSOR = getAgent('cursor')!
 
 function jobCtx(): JobContext {
-  return {
-    jobId: 'test',
-    signal: new AbortController().signal,
-    progress() {},
-    log() {},
-    throwIfCancelled() {}
-  }
+  return makeJobContext({ jobId: 'test' })
 }
 
 describe('exec helpers', () => {
@@ -75,9 +70,21 @@ describe('exec helpers', () => {
   })
 
   it('cliFlag агентов совпадает с ключами CLI (gemini-cli / github-copilot)', () => {
-    expect(getAgent('gemini')?.cliFlag).toBe('gemini-cli')
-    expect(getAgent('copilot')?.cliFlag).toBe('github-copilot')
+    expect(getAgent('gemini-cli')?.cliFlag).toBe('gemini-cli')
+    expect(getAgent('github-copilot')?.cliFlag).toBe('github-copilot')
     expect(getAgent('claude-code')?.cliFlag).toBe('claude-code')
+  })
+
+  // Инвариант вместо перечисления таблицы: неизвестный `-a` роняет CLI целиком,
+  // поэтому каждый агент обязан иметь непустой уникальный cliFlag.
+  it('cliFlag у всех агентов непустой и уникальный', () => {
+    const flags = KNOWN_AGENTS.map((a) => a.cliFlag)
+    expect(flags.every((f) => typeof f === 'string' && f.length > 0)).toBe(true)
+    expect(new Set(flags).size).toBe(flags.length)
+  })
+
+  it('getAgent находит каждый id из KNOWN_AGENTS', () => {
+    for (const a of KNOWN_AGENTS) expect(getAgent(a.id)?.id).toBe(a.id)
   })
 
   it('отклоняет небезопасные токены', () => {

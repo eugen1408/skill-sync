@@ -1,6 +1,6 @@
 import { basename } from 'node:path'
 import type { Source, RawSkill } from '@shared/domain/source'
-import { OFFICIAL_SOURCE_ID } from '@shared/domain/source'
+import { OFFICIAL_SOURCE_ID, ORPHAN_SOURCE_ID } from '@shared/domain/source'
 import type { CatalogEntry, AgentInstallation, VersionInfo } from '@shared/domain/skill'
 import { normalizeSkillKey, catalogEntryId } from '@shared/domain/skill'
 import type { OfficialSkill } from '../sources/officialCatalog'
@@ -11,8 +11,6 @@ import { RegistryStore } from './store'
 import { queryCatalog } from './query'
 import { scanInstalledSkills } from './installedScanner'
 import type { SkillAttribution } from './lockAttribution'
-
-const ORPHAN_SOURCE_ID = 'installed'
 
 type InstalledMap = Map<string, AgentInstallation[]>
 type InstalledScanner = () => Promise<InstalledMap>

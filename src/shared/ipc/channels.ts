@@ -42,7 +42,8 @@ export const IpcInvoke = {
     officialUrl: 'catalog:officialUrl',
     readme: 'catalog:readme',
     canonicalPath: 'catalog:canonicalPath',
-    repoUrl: 'catalog:repoUrl'
+    repoUrl: 'catalog:repoUrl',
+    sourcePath: 'catalog:sourcePath'
   },
   install: {
     run: 'install:run',

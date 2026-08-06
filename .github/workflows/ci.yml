@@ -1,0 +1,36 @@
+name: CI
+
+# Проверки качества на каждый PR и пуш в master. До появления этого workflow
+# релизная сборка (release.yml) гоняла только `npm run dist`, поэтому в master
+# спокойно уезжали красные тесты, неотформатированный код и ошибки типов.
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+jobs:
+  check:
+    name: Lint, typecheck, test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint (prettier)
+        run: npm run lint
+
+      - name: Typecheck (tsc + svelte-check)
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test

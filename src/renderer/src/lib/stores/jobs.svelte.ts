@@ -14,7 +14,6 @@ export interface TrackedJob {
   logs: string[]
 }
 
-
 class JobsStore {
   jobs = $state<TrackedJob[]>([])
   private unsubs: Array<() => void> = []
@@ -24,7 +23,7 @@ class JobsStore {
     return this.jobs.filter((j) => j.status === 'running')
   }
 
-  /** Запущенные + недавно завершённые (для просмотра логов), без вручную скрытых. */
+  /** Запущенные + завершённые (логи остаются доступны, пока их не скрыли вручную). */
   get visible(): TrackedJob[] {
     return this.jobs
   }
@@ -45,7 +44,6 @@ class JobsStore {
       api.events.onJobDone((e) => {
         const job = this.jobs.find((j) => j.jobId === e.jobId)
         if (job) job.status = e.status
-        this.trimFinished()
       }),
       api.events.onJobError((e) => {
         const job = this.ensure(e.jobId, e.kind)
@@ -57,7 +55,6 @@ class JobsStore {
         if (e.error.stack) err.stack = e.error.stack
         // eslint-disable-next-line no-console
         console.error(err, { code: e.error.code, cause: e.error.cause, details: e.error.details })
-        this.trimFinished()
       })
     )
   }
@@ -79,11 +76,6 @@ class JobsStore {
   /** Убирает все завершённые (не выполняющиеся) задачи. */
   clearFinished(): void {
     this.jobs = this.jobs.filter((j) => j.status === 'running')
-  }
-
-  /** Оставляет все завершённые задачи (убрано ограничение по просьбе пользователя). */
-  private trimFinished(): void {
-    // No-op
   }
 
   private ensure(jobId: string, kind: JobKind): TrackedJob {

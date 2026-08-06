@@ -54,7 +54,16 @@ export const DEFAULT_OFFICIAL_URL = 'https://skills.sh'
 /** Фиксированный id единственного официального источника (skills.sh), добавляемого по умолчанию. */
 export const OFFICIAL_SOURCE_ID = 'official'
 
-export function getSourceDomain(source: Source | { type: SourceType; config: Partial<SourceConfig> }): string {
+/**
+ * Синтетический id для установленных skills, чей источник не подключён («осиротевшие»).
+ * Такой записи не соответствует реальный Source, поэтому домен для неё выводится
+ * из `sourceType` (см. getSourceDomain).
+ */
+export const ORPHAN_SOURCE_ID = 'installed'
+
+export function getSourceDomain(
+  source: Source | { type: SourceType; config: Partial<SourceConfig> }
+): string {
   if (source.type === 'official') return 'skills.sh'
   if (source.type === 'local') return 'local'
   if (!source.config?.url) return 'other'
