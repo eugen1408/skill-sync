@@ -32,4 +32,9 @@ describe('getIconForSkill', () => {
     getIconForSkill('react-app', 'react components')
     expect(getIconForSkill('some-testing-skill', 'testing helpers')).toBeTruthy()
   })
+
+  it('UUID-префикс источника не вызывает ложных совпадений по hex-сегментам (напр. -c343- → c)', () => {
+    expect(getIconForSkill('532db020-c343-41c0-9c5c-55b251bdce9e:smartapps-ui', null)).toBe('figma')
+    expect(getIconForSkill('532db020-c343-41c0-9c5c-55b251bdce9e:unmatched-xyz', null)).toBeNull()
+  })
 })

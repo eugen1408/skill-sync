@@ -29,6 +29,16 @@ export async function installWithAuditGuard(
       if (!ok) return
     }
 
+    if (!entry.installed && entry.installedInSource) {
+      const ok = await api.dialog.confirm({
+        message: t('install.replaceSourceMessage', { name: entry.name }),
+        detail: t('install.replaceSourceDetail', { source: entry.installedInSource }),
+        confirmLabel: t('action.replace')
+      })
+      if (!ok) return
+      force = true
+    }
+
     let targetAgents = cfg.install.targetAgents
     if (force && entry.installations.length > 0) {
       targetAgents = entry.installations.map((i) => i.agent)

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { ORPHAN_SOURCE_ID } from '@shared/domain/source'
+
   let { domain, class: className = '' } = $props<{ domain: string; class?: string }>()
 
   let loaded = $state(false)
@@ -21,7 +23,7 @@
   }
 </script>
 
-{#if !error && domain !== 'local' && domain !== 'other'}
+{#if !error && domain !== 'local' && domain !== 'other' && domain !== ORPHAN_SOURCE_ID}
   {#key domain}
     <img
       use:checkCache={domain}

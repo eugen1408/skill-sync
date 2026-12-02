@@ -131,7 +131,8 @@ function maskCatalogEntry(entry: CatalogEntry): CatalogEntry {
     ...entry,
     id: maskSkillId(entry.id, fakeName),
     name: fakeName,
-    description: getFakeDesc(entry.name, entry.sourceId)
+    description: getFakeDesc(entry.name, entry.sourceId),
+    installedInSource: null
   }
 }
 

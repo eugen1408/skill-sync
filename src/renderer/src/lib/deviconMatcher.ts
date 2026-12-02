@@ -215,7 +215,11 @@ export function getIconForSkill(skillId: string, description?: string | null): s
 }
 
 function matchIcon(skillId: string, description?: string | null): string | null {
-  const text = `${skillId} ${description || ''}`.toLowerCase()
+  // skillId часто имеет вид `<sourceId>:<name>` (где sourceId — UUID); убираем префикс,
+  // чтобы hex-сегменты вроде `-c343-` не давали ложных совпадений с ключами языков (`c`).
+  const colonIdx = skillId.indexOf(':')
+  const skillName = colonIdx >= 0 ? skillId.slice(colonIdx + 1) : skillId
+  const text = `${skillName} ${description || ''}`.toLowerCase()
 
   // 1. Сначала ищем конкретные технологии (swift, react, python)
   for (const key of primaryKeys) {
