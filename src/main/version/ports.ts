@@ -8,7 +8,14 @@ import { logger } from '../logger'
 import { runGit } from '../installer/exec'
 import { skillFolderPath } from './parseRepo'
 
-const SKIP_DIRS = new Set(['.git', 'node_modules'])
+export const SKIP_DIRS = new Set([
+  '.git',
+  'node_modules',
+  '__pycache__',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache'
+])
 
 function githubToken(): string | undefined {
   return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || undefined

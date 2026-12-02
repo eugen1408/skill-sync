@@ -31,17 +31,22 @@ export function buildResolveContext(
   const installPath = entry.installations[0]?.installPath ?? null
 
   const repoUrl =
-    lockEntry?.sourceUrl ??
-    (source?.type === 'official' ? officialRepoUrl(entry.sourceRef) : (source?.config.url ?? null))
+    source?.type === 'git'
+      ? (source.config.url ?? lockEntry?.sourceUrl ?? null)
+      : (lockEntry?.sourceUrl ??
+        (source?.type === 'official' ? officialRepoUrl(entry.sourceRef) : null))
 
-  const ref = lockEntry?.ref ?? source?.config.ref ?? null
+  const ref =
+    source?.type === 'git'
+      ? (source.config.ref ?? lockEntry?.ref ?? null)
+      : (lockEntry?.ref ?? source?.config.ref ?? null)
 
-  // skillPath из lock (самый надёжный), иначе для git собираем из subpath + sourceRef.
+  // Для подключённого git-источника путь берём из его конфига (чтобы проверка и обновление
+  // смотрели на один и тот же репозиторий); для official — из lock.
   const skillPath =
-    lockEntry?.skillPath ??
-    (source?.type === 'git'
-      ? joinParts([source?.config.subpath, entry.sourceRef, 'SKILL.md'])
-      : null)
+    source?.type === 'git'
+      ? joinParts([source.config.subpath, entry.sourceRef, 'SKILL.md'])
+      : (lockEntry?.skillPath ?? null)
 
   const localPath =
     source?.type === 'local' && source.config.localPath

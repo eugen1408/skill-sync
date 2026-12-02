@@ -199,9 +199,7 @@ describe('SkillFolderHashStrategy', () => {
     expect(s.compare('DISK', 'DISK')).toBe(false)
   })
 
-  it('github-репозиторий как git-источник с клоном: обе стороны — tree SHA (не content hash)', async () => {
-    // Регресс: analyst — github-URL, добавленный как git (есть клон/localDir). resolveLatest шёл
-    // по github-ветке (tree SHA), а resolveInstalled — по content hash → вечное «есть обновление».
+  it('github-репозиторий как git-источник с клоном: обе стороны — content hash (даже без lock)', async () => {
     const calls: string[] = []
     const ports = fakePorts({
       github: {
@@ -221,23 +219,35 @@ describe('SkillFolderHashStrategy', () => {
     const s = new SkillFolderHashStrategy(ports)
     const c = ctx({
       installPath: '/inst',
-      lockEntry: {
-        source: 'eugen1408/analyst',
-        sourceType: 'github',
-        skillFolderHash: 'TREESHA',
-        skillPath: 'SKILL.md'
-      },
       repo: {
         url: 'https://github.com/eugen1408/analyst.git',
         ref: null,
         skillPath: 'SKILL.md',
-        localDir: '/clone' // клон есть, но github-ветка должна победить
+        localDir: '/clone'
       }
     })
-    expect(await s.resolveInstalled(c)).toBe('TREESHA') // из lock, не computeFolderHash
+    expect(await s.resolveInstalled(c)).toBe('CONTENTHASH')
+    expect(await s.resolveLatest(c)).toBe('CONTENTHASH')
+    expect(s.compare('CONTENTHASH', 'CONTENTHASH')).toBe(false)
+    expect(calls).not.toContain('tree')
+  })
+
+  it('official (без клона) не смешивает content hash с GitHub tree SHA при пустом lock', async () => {
+    const ports = fakePorts({
+      github: { getFolderTreeSha: async () => 'TREESHA' },
+      files: {
+        computeFolderHash: async () => 'CONTENTHASH',
+        readChangelogTopVersion: async () => null
+      }
+    })
+    const s = new SkillFolderHashStrategy(ports)
+    const c = ctx({
+      sourceType: 'official',
+      installPath: '/inst',
+      repo: { url: 'https://github.com/o/r', ref: null, skillPath: 'skills/x/SKILL.md' }
+    })
+    expect(await s.resolveInstalled(c)).toBeNull()
     expect(await s.resolveLatest(c)).toBe('TREESHA')
-    expect(s.compare('TREESHA', 'TREESHA')).toBe(false)
-    expect(calls).not.toContain('content') // content hash не считался
   })
 
   it('git-источник без клона неприменим (нет base для сравнения)', () => {
@@ -323,6 +333,20 @@ describe('VersionResolver', () => {
     const info = await new VersionResolver(registry).resolve(ctx())
     expect(info.unknown).toBe(true)
     expect(info.hasUpdate).toBe(false)
+  })
+
+  it('пропускает стратегию с installedVersion === null, не отмечая её как up_to_date', async () => {
+    const noInstalled: VersionStrategy = {
+      id: 'gitTag',
+      isApplicable: () => true,
+      resolveInstalled: async () => null,
+      resolveLatest: async () => 'v2.0.0',
+      compare: () => false
+    }
+    const registry = new StrategyRegistry().register(noInstalled, 10)
+    const info = await new VersionResolver(registry).resolve(ctx())
+    expect(info.unknown).toBe(true)
+    expect(info.resolvedBy).toBeNull()
   })
 
   it('расширяемость: кастомная стратегия с высшим приоритетом побеждает', async () => {

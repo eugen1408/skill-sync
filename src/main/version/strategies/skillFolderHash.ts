@@ -40,13 +40,12 @@ export class SkillFolderHashStrategy implements VersionStrategy {
   }
 
   async resolveInstalled(ctx: ResolveContext): Promise<string | null> {
-    // GitHub: installed-базой служит сохранённый tree SHA — он сравним с getFolderTreeSha (latest).
+    // GitHub trees API (без локального клона): installed-базой служит только tree SHA из lock.
+    // Content hash (SHA-256) здесь не возвращаем — он несовместим с GitHub tree SHA-1.
     if (this.isGithubTreeCase(ctx)) {
-      if (ctx.lockEntry?.skillFolderHash) return ctx.lockEntry.skillFolderHash
-      if (ctx.lockEntry?.computedHash) return ctx.lockEntry.computedHash
-      return ctx.installPath ? this.ports.files.computeFolderHash(ctx.installPath) : null
+      return ctx.lockEntry?.skillFolderHash ?? ctx.lockEntry?.computedHash ?? null
     }
-    // local / прочий git: content hash установленной копии — ТЕМ ЖЕ алгоритмом, что и latest.
+    // local / git с локальным клоном: content hash установленной копии — ТЕМ ЖЕ алгоритмом, что и latest.
     // Сохранённый в lock хэш не используем: он заморожен на момент установки и посчитан другим
     // алгоритмом (CLI), из-за чего даже при совпадающем содержимом давал вечное «есть обновление».
     if (ctx.installPath) return this.ports.files.computeFolderHash(ctx.installPath)
@@ -54,21 +53,22 @@ export class SkillFolderHashStrategy implements VersionStrategy {
   }
 
   /**
-   * latest будет посчитан через GitHub trees API (tree SHA) — installed тоже должен быть
-   * tree SHA (из lock). Должно совпадать с веткой github в resolveLatest: GitHub-URL выигрывает
-   * ДАЖЕ при наличии клона (github-репозиторий, добавленный как git-источник, имеет и клон,
-   * и распознаётся parseGithubRepo — тогда обе стороны обязаны быть tree SHA, а не content hash).
+   * GitHub trees API используем только когда нет локального клона + установленной папки
+   * (например, official-записи). Если git-источник уже клонирован на диск, обе стороны
+   * считают единый content hash по файлам — без лимитов GitHub API и расхождения форматов.
    */
   private isGithubTreeCase(ctx: ResolveContext): boolean {
-    return ctx.sourceType !== 'local' && Boolean(parseGithubRepo(ctx.repo.url))
+    if (ctx.sourceType === 'local') return false
+    if (ctx.repo.localDir && ctx.installPath) return false
+    return Boolean(parseGithubRepo(ctx.repo.url))
   }
 
   async resolveLatest(ctx: ResolveContext): Promise<string | null> {
     if (ctx.sourceType === 'local' && ctx.localPath) {
       return this.ports.files.computeFolderHash(ctx.localPath)
     }
-    const repo = parseGithubRepo(ctx.repo.url)
-    if (repo) {
+    if (this.isGithubTreeCase(ctx)) {
+      const repo = parseGithubRepo(ctx.repo.url)!
       // Для запиненного ref (тег/коммит) дерево заморожено, поэтому «latest» контент
       // считаем по дефолтной ветке (HEAD): иначе обновление папки без смены тега невидимо.
       const latestRef = isPinnedRef(ctx.repo.ref) ? 'HEAD' : (ctx.repo.ref ?? 'HEAD')
@@ -79,7 +79,7 @@ export class SkillFolderHashStrategy implements VersionStrategy {
         ctx.repo.skillPath
       )
     }
-    // Прочий git: latest — content hash папки skill в актуальном клоне источника.
+    // Git с локальным клоном (включая GitHub-репозитории): latest — content hash папки skill в клоне.
     if (ctx.repo.localDir) {
       return this.ports.files.computeFolderHash(
         skillFolderInClone(ctx.repo.localDir, ctx.repo.skillPath)
