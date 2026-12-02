@@ -7,6 +7,9 @@ import { logger } from '../logger'
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.svn', '.hg'])
 const MAX_DEPTH = 8
 
+/** Имена файлов манифеста skill в порядке приоритета (учёт case-sensitive ФС). */
+export const SKILL_MANIFEST_NAMES = ['SKILL.md', 'skill.md'] as const
+
 /**
  * Обнаруживает файлы SKILL.md в дереве каталога и парсит из frontmatter
  * name/description. Возвращает по одному RawSkill на найденный SKILL.md.

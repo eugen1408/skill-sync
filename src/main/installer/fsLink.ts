@@ -1,5 +1,5 @@
-import { symlink, cp, rm, mkdir, stat, lstat } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { symlink, cp, rm, mkdir, stat, lstat, realpath } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
 
 export async function pathExists(p: string): Promise<boolean> {
   try {
@@ -25,6 +25,19 @@ export async function isSymlink(p: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/**
+ * Сравнивает два пути с раскрытием симлинков (realpath), откатываясь на resolve
+ * если путь ещё не существует. Нужно, чтобы не удалить реальную папку по симлинку
+ * (напр. при установке из симлинка на canonical или через `/var` ↔ `/private/var`).
+ */
+export async function sameRealPath(a: string, b: string): Promise<boolean> {
+  const [ra, rb] = await Promise.all([
+    realpath(a).catch(() => resolve(a)),
+    realpath(b).catch(() => resolve(b))
+  ])
+  return ra === rb
 }
 
 /** Удаляет файл/симлинк/каталог по пути (идемпотентно). */

@@ -2,6 +2,8 @@
   // Наборы-константы на уровне модуля: внутри $derived они пересоздавались на каждый
   // ререндер каждой карточки.
   const LINE_ONLY = new Set(['detaspace', 'dot', 'tomcat'])
+  // В devicon.min.css у этих иконок есть только `*-plain-wordmark`, без `*-plain`.
+  const PLAIN_WORDMARK_ONLY = new Set(['awk', 'knockout', 'less', 'pyscript', 'splunk', 'stata'])
   const ORIGINAL_ONLY = new Set([
     'algolia',
     'blender',
@@ -47,8 +49,8 @@
   let suffix = $derived.by(() => {
     if (!iconName) return ''
     if (LINE_ONLY.has(iconName)) return 'line'
-
     if (ORIGINAL_ONLY.has(iconName)) return 'original'
+    if (PLAIN_WORDMARK_ONLY.has(iconName)) return 'plain-wordmark'
 
     return 'plain'
   })

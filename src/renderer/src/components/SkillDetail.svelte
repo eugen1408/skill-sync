@@ -155,12 +155,18 @@
   const detailedSource = $derived.by(() => {
     const e = entry
     if (!e) return ''
+    if (e.sourceId === ORPHAN_SOURCE_ID) return t('sourceType.orphan')
     const baseLabel = sourceTypeLabel(e.sourceType)
-    if (e.sourceType !== 'git') return baseLabel
     const source = sources.items.find((s) => s.id === e.sourceId)
     if (!source) return baseLabel
-    const domain = getSourceDomain(source)
-    return `${baseLabel} ${domain}/${source.name}`
+    if (e.sourceType === 'git') {
+      const domain = getSourceDomain(source)
+      return `${baseLabel} ${domain}/${source.name}`
+    }
+    if (e.sourceType === 'local') {
+      return `${baseLabel} · ${source.name}`
+    }
+    return baseLabel
   })
 
   async function copyText(text: string): Promise<void> {
@@ -509,6 +515,12 @@
       </p>
     {/if}
 
+    {#if !entry.installed && entry.installedInSource}
+      <p class="rounded border border-surface-300-700 bg-surface-100-900 px-3 py-2 text-xs">
+        {t('detail.installedInOtherNotice', { source: entry.installedInSource })}
+      </p>
+    {/if}
+
     <div class="flex flex-wrap gap-2 pt-2" class:mt-auto={entry.installed || entry.hasUpdate}>
       {#if entry.hasUpdate}
         <button
@@ -519,8 +531,13 @@
         </button>
       {:else if !entry.installed && entry.sourceId !== ORPHAN_SOURCE_ID}
         <div class="flex items-center gap-2">
-          <button class="btn btn-sm preset-filled-primary-500" onclick={install}>
-            {t('action.install')}
+          <button
+            class="btn btn-sm {entry.installedInSource
+              ? 'preset-tonal'
+              : 'preset-filled-primary-500'}"
+            onclick={install}
+          >
+            {entry.installedInSource ? t('action.replace') : t('action.install')}
           </button>
           <button
             class="btn-icon btn-sm preset-tonal"

@@ -13,7 +13,6 @@
   import { installWithAuditGuard } from '../lib/install'
   import { computeWindow } from '../lib/virtual'
   import { getSourceDomain, ORPHAN_SOURCE_ID } from '@shared/domain/source'
-  import { fade } from 'svelte/transition'
   import { Switch } from '@skeletonlabs/skeleton-svelte'
   import Devicon from './Devicon.svelte'
   import Icon from './Icon.svelte'
@@ -40,9 +39,24 @@
       }))
   )
 
+  let scrollContainer = $state<HTMLElement | null>(null)
   let scrollTop = $state(0)
   let viewportH = $state(0)
   let viewportW = $state(0)
+
+  $effect(() => {
+    if (!scrollContainer) scrollTop = 0
+  })
+
+  let prevFilterKey = ''
+  $effect(() => {
+    const key = `${catalog.text}\u0000${catalog.statuses.join(',')}\u0000${catalog.sourceIds?.join(',') ?? ''}\u0000${catalog.groupBySource}`
+    if (prevFilterKey && key !== prevFilterKey) {
+      scrollTop = 0
+      scrollContainer?.scrollTo?.({ top: 0 })
+    }
+    prevFilterKey = key
+  })
 
   // Узкий список: имя не помещается рядом с кнопкой — переходим на компактную раскладку
   // (кнопка действия уезжает под текст), строка выше.
@@ -59,19 +73,27 @@
   const win = $derived(computeWindow(scrollTop, viewportH, rowH, items.length))
   const visible = $derived(items.slice(win.start, win.end))
 
+  // Индексируем источники по id один раз — используется и при группировке, и в карточке.
+  const sourceById = $derived(new Map(sources.items.map((s) => [s.id, s])))
+
   const groupedCatalog = $derived.by(() => {
-    // Индексируем источники по id один раз — иначе O(items × sources) на каждый пересчёт.
-    const sourceById = new Map(sources.items.map((s) => [s.id, s]))
     const map = new Map<string, CatalogEntry[]>()
     for (const item of items) {
-      // Для записи без подключённого источника (official/осиротевшая) домен выводится
-      // из sourceType — это уже умеет общий getSourceDomain, дублировать правило не нужно.
+      // Осиротевшие установленные skills (без источника) не смешиваем с реальными локальными
+      // папками в группе `local` — выносим в отдельную группу «Без источника».
       const source = sourceById.get(item.sourceId)
-      const domain = getSourceDomain(source ?? { type: item.sourceType, config: {} })
+      const domain =
+        item.sourceId === ORPHAN_SOURCE_ID
+          ? ORPHAN_SOURCE_ID
+          : getSourceDomain(source ?? { type: item.sourceType, config: {} })
       if (!map.has(domain)) map.set(domain, [])
       map.get(domain)!.push(item)
     }
-    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+    return Array.from(map.entries()).sort((a, b) => {
+      if (a[0] === ORPHAN_SOURCE_ID) return 1
+      if (b[0] === ORPHAN_SOURCE_ID) return -1
+      return a[0].localeCompare(b[0])
+    })
   })
 
   // Виртуализация сгруппированного вида. Раньше computeWindow применялся только к плоскому
@@ -79,27 +101,35 @@
   // тысяч skills это секунды фриза при загрузке и на каждом вводе в поиск.
   // Окно считаем на группу: заголовок аккордеона и карточка имеют разную высоту, поэтому
   // расплющенная модель потребовала бы переписывания virtual.ts под переменную высоту.
-  const GROUP_HEADER_H = 60
   const GROUP_GAP = 16
 
   const groupWindows = $derived.by(() => {
-    let offset = 0
-    return groupedCatalog.map(([domain, entries]) => {
+    let totalAll = 0
+    const layouts = groupedCatalog.map(([domain, entries]) => {
       const open = ui.catalogGroupsOpen[domain] !== false
-      const bodyTop = offset + GROUP_HEADER_H
+      // p-4 (32) + text-lg (28) + рамки карточки (2) + border-t при раскрытии (1).
+      const headerH = open ? 63 : 62
+      const bodyTop = totalAll + headerH
       const totalHeight = open ? entries.length * rowH : 0
+      totalAll = bodyTop + totalHeight + GROUP_GAP
+      return { domain, entries, open, bodyTop, totalHeight }
+    })
+    // Клампим scrollTop по текущей суммарной высоте: если список сжался (поиск/фильтр),
+    // карточки не исчезнут в ожидании события onscroll.
+    const maxScroll = Math.max(0, totalAll - viewportH)
+    const safeScroll = Math.max(0, Math.min(scrollTop, maxScroll))
+    const measured = viewportH > 0
+    return layouts.map(({ domain, entries, open, bodyTop, totalHeight }) => {
       // Группы вне вьюпорта не рендерим вовсе: computeWindow сам по себе отдал бы для них
       // первые строки (он клампит scrollTop), и каждая группа ниже сгиба всё равно рисовалась.
       // Пока высота вьюпорта неизвестна (первый кадр до bind:clientHeight) отсечку не делаем,
       // иначе список был бы пуст до первого измерения.
-      const measured = viewportH > 0
       const onScreen =
         open &&
-        (!measured || (bodyTop < scrollTop + viewportH && bodyTop + totalHeight > scrollTop))
+        (!measured || (bodyTop < safeScroll + viewportH && bodyTop + totalHeight > safeScroll))
       const win = onScreen
-        ? computeWindow(scrollTop - bodyTop, viewportH, rowH, entries.length)
+        ? computeWindow(safeScroll - bodyTop, viewportH, rowH, entries.length)
         : { start: 0, end: 0, padTop: 0, totalHeight }
-      offset = bodyTop + totalHeight + GROUP_GAP
       return { domain, entries, win }
     })
   })
@@ -237,6 +267,7 @@
   {:else}
     <div
       class="min-h-0 flex-1 overflow-y-auto px-6 pb-6"
+      bind:this={scrollContainer}
       bind:clientHeight={viewportH}
       bind:clientWidth={viewportW}
       onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
@@ -254,7 +285,9 @@
               >
                 <div class="flex items-center gap-3">
                   <Favicon {domain} class="w-5 h-5 rounded-sm" />
-                  <span class="font-bold text-lg">{domain}</span>
+                  <span class="font-bold text-lg">
+                    {domain === ORPHAN_SOURCE_ID ? t('sourceType.orphan') : domain}
+                  </span>
                 </div>
                 <Icon
                   name="chevron"
@@ -269,7 +302,10 @@
               >
                 <div class="flex flex-col" style="transform: translateY({groupWin.padTop}px)">
                   {#each groupEntries.slice(groupWin.start, groupWin.end) as entry (entry.id)}
-                    {@render skillCard(entry)}
+                    {@render skillCard(
+                      entry,
+                      entry.id === groupEntries[groupEntries.length - 1]?.id
+                    )}
                   {/each}
                 </div>
               </div>
@@ -292,21 +328,23 @@
   {/if}
 </div>
 
-{#snippet skillCard(entry: CatalogEntry)}
+{#snippet skillCard(entry: CatalogEntry, isLastInGroup = false)}
+  {@const entrySource = sourceById.get(entry.sourceId)}
   <!-- Вся карточка кликабельна (верх и низ); интерактивные кнопки внутри
        останавливают всплытие, чтобы не открывать деталь по нажатию действия. -->
   <div
     role="button"
     tabindex="0"
-    in:fade={{ duration: 250 }}
     class="flex cursor-pointer px-4 {ui.detailId === entry.id
       ? 'preset-tonal'
       : 'hover:preset-tonal'} {catalog.groupBySource
-      ? 'border-b border-surface-200-800 last:border-0'
+      ? isLastInGroup
+        ? ''
+        : 'border-b border-surface-200-800'
       : 'card preset-outlined-surface-200-800 h-full'} {compact
       ? 'flex-col justify-center gap-2'
       : 'items-center gap-4'}"
-    style="height: {rowH}px"
+    style={catalog.groupBySource ? `height: ${rowH}px` : undefined}
     onclick={() => ui.openDetail(entry.id)}
     onkeydown={(e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -326,12 +364,26 @@
         {#if entry.description}
           <p class="line-clamp-1 text-sm opacity-70">{entry.description}</p>
         {/if}
-        <p class="flex items-center gap-1 text-xs opacity-50">
-          {sourceTypeLabel(entry.sourceType)}
+        <p class="flex items-center gap-1 text-xs opacity-50 min-w-0">
+          <span class="shrink-0">
+            {entry.sourceId === ORPHAN_SOURCE_ID
+              ? t('sourceType.orphan')
+              : sourceTypeLabel(entry.sourceType)}
+          </span>
+          {#if entrySource && entry.sourceType !== 'official'}
+            <span aria-hidden="true">·</span>
+            <span class="truncate">{entrySource.name}</span>
+          {/if}
           {#if entry.installs != null}
             <span aria-hidden="true">·</span>
-            <Icon name="download" size={12} />
-            {formatInstalls(entry.installs)}
+            <Icon name="download" size={12} class="shrink-0" />
+            <span class="shrink-0">{formatInstalls(entry.installs)}</span>
+          {/if}
+          {#if !entry.installed && entry.installedInSource}
+            <span aria-hidden="true">·</span>
+            <span class="truncate text-primary-500">
+              {t('detail.installedInOther', { source: entry.installedInSource })}
+            </span>
           {/if}
         </p>
       </div>
@@ -354,13 +406,15 @@
       {:else if !entry.installed && entry.sourceId !== ORPHAN_SOURCE_ID}
         <div class="flex items-center gap-2">
           <button
-            class="btn btn-sm preset-filled-primary-500"
+            class="btn btn-sm {entry.installedInSource
+              ? 'preset-tonal'
+              : 'preset-filled-primary-500'}"
             onclick={(e) => {
               e.stopPropagation()
               install(entry)
             }}
           >
-            {t('action.install')}
+            {entry.installedInSource ? t('action.replace') : t('action.install')}
           </button>
           <button
             class="btn-icon btn-sm preset-tonal"

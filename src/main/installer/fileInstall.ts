@@ -1,8 +1,14 @@
 import type { InstallResult, AgentInstallOutcome, InstallStatus } from '@shared/domain/install'
+import { makeAppError } from '@shared/domain/error'
 import type { ResolvedInstall } from './types'
 import type { JobContext } from '../jobs/JobRunner'
 import { canonicalSkillPath, agentLinkTargets } from './paths'
-import { copyInto, linkOrCopy, pathExists } from './fsLink'
+import { copyInto, isDirectory, linkOrCopy, pathExists, sameRealPath } from './fsLink'
+
+export interface InstallFromFolderOptions {
+  /** 'copy' (по умолчанию, для git-кэша) или 'symlink' (для локальных источников). */
+  canonicalMode?: 'copy' | 'symlink'
+}
 
 function aggregate(outcomes: AgentInstallOutcome[]): InstallStatus {
   if (outcomes.length === 0) return 'failed'
@@ -13,13 +19,16 @@ function aggregate(outcomes: AgentInstallOutcome[]): InstallStatus {
 
 /**
  * Общая установка из локальной папки skill в каноническую модель `.agents/skills`
- * + симлинки в каталоги целевых агентов (fallback — копия). Используют Git и Local провайдеры.
+ * + симлинки в каталоги целевых агентов (fallback — копия).
+ * Git-провайдер копирует папку в канон, Local-провайдер ставит симлинк на исходник.
  */
 export async function installFromFolder(
   skillFolder: string,
   resolved: ResolvedInstall,
-  ctx: JobContext
+  ctx: JobContext,
+  options?: InstallFromFolderOptions
 ): Promise<InstallResult> {
+  const canonicalMode = options?.canonicalMode ?? 'copy'
   const canonical = canonicalSkillPath(resolved.pathCtx, resolved.skillName)
   // Единый источник целевых путей агентов (тот же, что использует previewInstall).
   const targets = agentLinkTargets(resolved.pathCtx, resolved.agents, resolved.skillName)
@@ -40,8 +49,18 @@ export async function installFromFolder(
     }
   }
 
-  ctx.progress(20, 'Копирование в канонический каталог…')
-  await copyInto(skillFolder, canonical)
+  if (canonicalMode === 'symlink') {
+    if (!(await isDirectory(skillFolder))) {
+      throw makeAppError('INSTALL_FAILED', `Каталог skill не найден: ${skillFolder}`)
+    }
+    if (!(await sameRealPath(skillFolder, canonical))) {
+      ctx.progress(20, 'Создание симлинка в канонический каталог…')
+      await linkOrCopy(skillFolder, canonical)
+    }
+  } else {
+    ctx.progress(20, 'Копирование в канонический каталог…')
+    await copyInto(skillFolder, canonical)
+  }
 
   const outcomes: AgentInstallOutcome[] = []
   let done = 0

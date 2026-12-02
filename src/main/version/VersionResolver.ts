@@ -25,6 +25,7 @@ export class VersionResolver {
         const latestVersion = await strategy.resolveLatest(ctx)
         if (latestVersion === null) continue
         const installedVersion = await strategy.resolveInstalled(ctx)
+        if (installedVersion === null) continue
         return {
           installedVersion,
           latestVersion,

@@ -73,6 +73,7 @@ const en = {
 
   // Действия со skill
   'action.install': 'Install',
+  'action.replace': 'Replace',
   'action.update': 'Update',
   'action.reinstall': 'Reinstall',
   'action.remove': 'Remove',
@@ -103,6 +104,9 @@ const en = {
   'detail.symlink': 'symlink',
   'detail.copyTitle': 'Copy: {value}',
   'detail.openInVscode': 'Open in VS Code',
+  'detail.installedInOther': 'Installed from {source}',
+  'detail.installedInOtherNotice':
+    'Currently installed from “{source}”. Installing from this source will replace it.',
 
   // Статус версии
   'updateStatus.up_to_date': 'Up to date',
@@ -123,6 +127,7 @@ const en = {
   'sourceType.official': 'skills.sh',
   'sourceType.git': 'Git',
   'sourceType.local': 'Local',
+  'sourceType.orphan': 'Unknown source',
 
   'source.indexingProgress': 'Indexing {name}…',
   'source.indexingNotFinished': 'Indexing not finished',
@@ -342,6 +347,9 @@ const en = {
   'install.structureConfirm': 'Continue',
   'install.willInstallFor': 'Will install for: {agents}',
   'install.changeAgents': 'change',
+  'install.replaceSourceMessage': 'Replace “{name}”?',
+  'install.replaceSourceDetail':
+    'This skill is currently installed from “{source}”. Replace it with the version from this source?',
   'error.installStart': 'Failed to start installation',
   'uninstall.confirmMessage': 'Remove “{name}”?',
   'uninstall.confirmDetailAgents': 'The skill will be removed from agents: {agents}.',
@@ -500,6 +508,7 @@ const ru: Record<keyof typeof en, string> = {
   'statusFilter.update_available': 'Есть обновление',
 
   'action.install': 'Установить',
+  'action.replace': 'Заменить',
   'action.update': 'Обновить',
   'action.reinstall': 'Переустановить',
   'action.remove': 'Удалить',
@@ -529,6 +538,9 @@ const ru: Record<keyof typeof en, string> = {
   'detail.symlink': 'symlink',
   'detail.copyTitle': 'Скопировать: {value}',
   'detail.openInVscode': 'Открыть в VS Code',
+  'detail.installedInOther': 'Установлен из {source}',
+  'detail.installedInOtherNotice':
+    'Сейчас установлена версия из источника «{source}». Установка из этого источника заменит её.',
 
   'updateStatus.up_to_date': 'Актуально',
   'updateStatus.update_available': 'Есть обновление',
@@ -545,6 +557,7 @@ const ru: Record<keyof typeof en, string> = {
   'sourceType.official': 'skills.sh',
   'sourceType.git': 'Git',
   'sourceType.local': 'Локальный',
+  'sourceType.orphan': 'Без источника',
 
   'source.indexingProgress': 'Индексация {name}…',
   'source.indexingNotFinished': 'Индексация не завершена',
@@ -754,6 +767,9 @@ const ru: Record<keyof typeof en, string> = {
   'install.structureConfirm': 'Продолжить',
   'install.willInstallFor': 'Будет установлено для: {agents}',
   'install.changeAgents': 'изменить',
+  'install.replaceSourceMessage': 'Заменить «{name}»?',
+  'install.replaceSourceDetail':
+    'Этот skill сейчас установлен из «{source}». Заменить его версией из выбранного источника?',
   'error.installStart': 'Не удалось запустить установку',
   'uninstall.confirmMessage': 'Удалить «{name}»?',
   'uninstall.confirmDetailAgents': 'Skill будет удалён у агентов: {agents}.',

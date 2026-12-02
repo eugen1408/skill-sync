@@ -1,4 +1,4 @@
-import { readdir, lstat } from 'node:fs/promises'
+import { readdir, lstat, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { KNOWN_AGENTS } from '@shared/domain/agent'
@@ -6,6 +6,28 @@ import type { AgentInstallation } from '@shared/domain/skill'
 import { normalizeSkillKey } from '@shared/domain/skill'
 import { readGlobalLock } from '../version/lock'
 import { resolveGlobalAgentSkillsDir } from '../agentPaths'
+import { SKILL_MANIFEST_NAMES } from '../sources/skillDiscovery'
+
+/**
+ * Проверяет, что путь ведёт к каталогу skill, содержащему файл манифеста `SKILL.md`
+ * (или `skill.md`). Отсеивает служебные и посторонние папки (например, `synced`),
+ * битые симлинки и симлинки на файлы.
+ */
+async function isSkillDir(dir: string, cache: Map<string, boolean>): Promise<boolean> {
+  const cached = cache.get(dir)
+  if (cached !== undefined) return cached
+
+  let found = false
+  for (const name of SKILL_MANIFEST_NAMES) {
+    const info = await stat(join(dir, name)).catch(() => null)
+    if (info?.isFile()) {
+      found = true
+      break
+    }
+  }
+  cache.set(dir, found)
+  return found
+}
 
 /**
  * Обнаруживает установленные skills по глобальным каталогам известных агентов (эпик Q-01).
@@ -20,6 +42,7 @@ export async function scanInstalledSkills(
   const lock = await readGlobalLock()
   const result = new Map<string, AgentInstallation[]>()
   const seen = new Set<string>()
+  const validDirCache = new Map<string, boolean>()
 
   for (const agent of KNOWN_AGENTS) {
     if (!agent.globalDir) continue
@@ -28,8 +51,8 @@ export async function scanInstalledSkills(
     if (!entries) continue
 
     const cleanDir = skillsDir.endsWith('/') ? skillsDir.slice(0, -1) : skillsDir
-    const stat = await lstat(cleanDir).catch(() => null)
-    const parentIsSymlink = stat?.isSymbolicLink() ?? false
+    const dirStat = await lstat(cleanDir).catch(() => null)
+    const parentIsSymlink = dirStat?.isSymbolicLink() ?? false
 
     for (const entry of entries) {
       if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
@@ -38,6 +61,8 @@ export async function scanInstalledSkills(
       if (!key) continue
       const dedupeKey = `${agent.id}::${key}`
       if (seen.has(dedupeKey)) continue
+      const installPath = join(skillsDir, entry.name)
+      if (!(await isSkillDir(installPath, validDirCache))) continue
       seen.add(dedupeKey)
       const rec = lock[entry.name]
       const installation: AgentInstallation = {
@@ -45,7 +70,7 @@ export async function scanInstalledSkills(
         // Глобальный lock CLI хранит не `ref`, а `skillFolderHash` (GitHub tree SHA папки);
         // используем его как версию установки, когда явного ref нет (иначе поле всегда пустое).
         installedVersion: rec?.ref || rec?.skillFolderHash || null,
-        installPath: join(skillsDir, entry.name),
+        installPath,
         isSymlink: entry.isSymbolicLink() || parentIsSymlink
       }
       const list = result.get(key)

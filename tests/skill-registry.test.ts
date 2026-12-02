@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SkillRegistry } from '../src/main/registry/SkillRegistry'
@@ -207,6 +207,19 @@ describe('SkillRegistry', () => {
     )
     expect(reg.get(id)?.updateStatus).toBe('update_available')
     expect(reg.query(q({ statuses: ['update_available'] })).total).toBe(1)
+
+    reg.applyVersion(
+      id,
+      {
+        installedVersion: null,
+        latestVersion: null,
+        hasUpdate: false,
+        resolvedBy: null,
+        unknown: true
+      },
+      '2026-07-01T01:00:00Z'
+    )
+    expect(reg.get(id)?.updateStatus).toBe('unknown')
   })
 
   it('пересборка (rescan после install/update) сохраняет статус версии установленных', async () => {
@@ -352,6 +365,86 @@ describe('SkillRegistry — атрибуция из lock (Часть 8)', () => 
     expect(reg.get(officialId)).toBeNull()
     expect(reg.get('installed:analyst')?.sourceType).toBe('local')
     expect(store.loadDemoted()).toContain('analyst')
+  })
+
+  it('подтягивает description из локального SKILL.md для установленных карточек без описания', async () => {
+    const skillDir = join(dir, 'installed-skill')
+    mkdirSync(skillDir, { recursive: true })
+    writeFileSync(
+      join(skillDir, 'SKILL.md'),
+      '---\nname: local-orphan\ndescription: Описание из SKILL.md\n---\n'
+    )
+
+    const { manager } = fakeSourceManager([], {})
+    const installed = new Map<string, AgentInstallation[]>([
+      ['local-orphan', [inst('claude-code', skillDir)]]
+    ])
+    const reg = new SkillRegistry(
+      store,
+      manager,
+      () => {},
+      async () => installed
+    )
+    await reg.init()
+
+    expect(reg.get('installed:local-orphan')?.description).toBe('Описание из SKILL.md')
+  })
+
+  it('при дублях имени в разных источниках оставляет installed=true только у реального владельца', async () => {
+    const srcA = join(dir, 'src-a')
+    const srcB = join(dir, 'src-b')
+    const installedDir = join(dir, 'inst-sdd')
+    mkdirSync(join(srcA, 'sdd', 'references'), { recursive: true })
+    mkdirSync(join(srcB, 'sdd', 'scripts'), { recursive: true })
+    mkdirSync(join(installedDir, 'references'), { recursive: true })
+
+    // В srcA совпадает структура файлов (но SKILL.md локально подправлен), в srcB — совсем другой набор
+    writeFileSync(join(srcA, 'sdd', 'SKILL.md'), 'upstream')
+    writeFileSync(join(srcA, 'sdd', 'references', 'a.md'), 'ref-a')
+    writeFileSync(join(srcB, 'sdd', 'SKILL.md'), 'other')
+    writeFileSync(join(srcB, 'sdd', 'scripts', 'b.sh'), 'sh')
+    writeFileSync(join(installedDir, 'SKILL.md'), 'edited-locally')
+    writeFileSync(join(installedDir, 'references', 'a.md'), 'ref-a')
+
+    const sA: Source = {
+      ...source('sA'),
+      type: 'local',
+      name: 'analyst',
+      config: { ...source('sA').config, url: null, localPath: srcA }
+    }
+    const sB: Source = {
+      ...source('sB'),
+      type: 'local',
+      name: 'corp',
+      config: { ...source('sB').config, url: null, localPath: srcB }
+    }
+    const { manager } = fakeSourceManager([sA, sB], {
+      sA: [{ name: 'sdd', description: 'A', sourceRef: 'sdd', ref: null }],
+      sB: [{ name: 'sdd', description: 'B', sourceRef: 'sdd', ref: null }]
+    })
+    const installed = new Map([['sdd', [inst('claude-code', installedDir)]]])
+    const reg = new SkillRegistry(
+      store,
+      manager,
+      () => {},
+      async () => installed
+    )
+    await reg.init()
+
+    const entryA = reg.get('sA:sdd')
+    const entryB = reg.get('sB:sdd')
+    expect(entryA?.installed).toBe(true)
+    expect(entryA?.installedInSource).toBeNull()
+    expect(entryB?.installed).toBe(false)
+    expect(entryB?.updateStatus).toBe('not_installed')
+    expect(entryB?.installedInSource).toBe('analyst')
+
+    // Явная переустановка из второго источника переносит владение на него (и переживает рестарт)
+    reg.recordInstalledSource('sdd', 'sB')
+    await reg.rescanInstalled()
+    expect(reg.get('sB:sdd')?.installed).toBe(true)
+    expect(reg.get('sA:sdd')?.installed).toBe(false)
+    expect(reg.get('sA:sdd')?.installedInSource).toBe('corp')
   })
 })
 

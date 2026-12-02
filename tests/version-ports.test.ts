@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 // Регрессия: version/ports.ts вызывал `execFile('git', …)` напрямую, без расширенного PATH и
 // без абсолютного пути к бинарю. В приложении, запущенном из Finder (GUI не наследует
@@ -12,7 +15,7 @@ vi.mock('../src/main/installer/exec', () => ({
   gitEnv: () => ({ PATH: '/extended' })
 }))
 
-const { createVersionPorts } = await import('../src/main/version/ports')
+const { createVersionPorts, computeFolderHash } = await import('../src/main/version/ports')
 
 beforeEach(() => runGit.mockClear())
 
@@ -65,5 +68,27 @@ describe('gitEnv / gitBinary', () => {
     expect(real.gitEnv().PATH).toBe(resolvedPath())
     // В CI git есть; путь либо абсолютный, либо fallback 'git' — но не пустая строка.
     expect(real.gitBinary().length).toBeGreaterThan(0)
+  })
+})
+
+describe('computeFolderHash', () => {
+  it('игнорирует __pycache__ и dot-каталоги при расчёте хэша', async () => {
+    const a = mkdtempSync(join(tmpdir(), 'skillsync-hash-a-'))
+    const b = mkdtempSync(join(tmpdir(), 'skillsync-hash-b-'))
+    try {
+      mkdirSync(join(a, 'scripts'), { recursive: true })
+      writeFileSync(join(a, 'SKILL.md'), 'hello')
+      writeFileSync(join(a, 'scripts', 'run.py'), 'print(1)')
+
+      mkdirSync(join(b, 'scripts', '__pycache__'), { recursive: true })
+      writeFileSync(join(b, 'SKILL.md'), 'hello')
+      writeFileSync(join(b, 'scripts', 'run.py'), 'print(1)')
+      writeFileSync(join(b, 'scripts', '__pycache__', 'run.cpython-315.pyc'), 'bytecode')
+
+      expect(await computeFolderHash(a)).toBe(await computeFolderHash(b))
+    } finally {
+      rmSync(a, { recursive: true, force: true })
+      rmSync(b, { recursive: true, force: true })
+    }
   })
 })

@@ -47,6 +47,8 @@ export interface CatalogEntry {
   sourceRef: string
   /** Число установок по данным skills.sh (только для official-записей); null — неизвестно. */
   installs: number | null
+  /** Если skill с тем же именем установлен из другого источника — имя того источника. */
+  installedInSource?: string | null
 }
 
 /** Информация о версии от Version Resolver (Часть 3). */

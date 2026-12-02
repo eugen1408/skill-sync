@@ -109,6 +109,9 @@ export class UpdateEngine {
   /** Проверка обновлений всех установленных skills. Возвращает jobId. */
   checkAll(): string {
     const { jobId } = this.deps.jobRunner.start('update.check', async (ctx) => {
+      // Ждём завершения асинхронной пересборки индекса (напр. после onIndexed),
+      // иначе checkAll увидит устаревшие/сиротские записи до завершения scan().
+      await this.deps.skillRegistry.waitIdle?.()
       const result = await this.checkEntries(this.installedEntries(), ctx)
       this.deps.onChecked(result)
 
