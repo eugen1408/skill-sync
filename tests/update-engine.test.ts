@@ -95,6 +95,24 @@ describe('buildResolveContext', () => {
     const ctx = buildResolveContext(entry, source, null, '/cache/o-r')
     expect(ctx.repo.localDir).toBe('/cache/o-r')
   })
+
+  it('для git-источника приоритет у конфига источника над сторонней записью в lock', () => {
+    const entry = mkEntry({ sourceType: 'git', sourceRef: 'skills/gitlab-cli-skills' })
+    const source = mkSource('git', {
+      url: 'git@git.skbkontur.ru:mobile/claw-workspace.git',
+      ref: 'main'
+    })
+    const ctx = buildResolveContext(entry, source, {
+      source: 'other/repo',
+      sourceType: 'github',
+      sourceUrl: 'https://github.com/other/repo.git',
+      skillPath: 'other/SKILL.md',
+      ref: 'old'
+    })
+    expect(ctx.repo.url).toBe('git@git.skbkontur.ru:mobile/claw-workspace.git')
+    expect(ctx.repo.skillPath).toBe('skills/gitlab-cli-skills/SKILL.md')
+    expect(ctx.repo.ref).toBe('main')
+  })
 })
 
 // -- UpdateEngine --
@@ -214,6 +232,57 @@ describe('UpdateEngine', () => {
 
     expect(summary).toEqual({ ok: 0, failed: 0, skipped: 0 })
     expect(emittedNotifs.some((n) => n.type === 'update_success')).toBe(false)
+  })
+
+  it('checkAll ждёт waitIdle() реестра перед чтением installedEntries', async () => {
+    const oldEntry = mkEntry({ id: 'installed:esmp', name: 'esmp', sourceId: 'installed' })
+    const newEntry = mkEntry({ id: 'local1:esmp', name: 'esmp', sourceId: 'local1' })
+    let current = oldEntry
+    let resolveIdle!: () => void
+    const idlePromise = new Promise<void>((r) => {
+      resolveIdle = r
+    })
+
+    const runner = fakeRunner()
+    const applied: Array<{ id: string; info: VersionInfo }> = []
+    const engine = new UpdateEngine({
+      jobRunner: runner as never,
+      sourceManager: { get: () => mkSource('local', {}), onIndexed: () => () => {} } as never,
+      skillRegistry: {
+        waitIdle: () => idlePromise,
+        query: () => ({ items: [current], total: 1, page: 0, pageSize: 100 }),
+        get: () => current,
+        applyVersion: (id: string, info: VersionInfo) => applied.push({ id, info })
+      } as never,
+      installer: {} as never,
+      resolver: {
+        resolve: async () => ({
+          installedVersion: 'h1',
+          latestVersion: 'h1',
+          hasUpdate: false,
+          resolvedBy: 'skillFolderHash',
+          unknown: false
+        })
+      } as never,
+      gitCache: {} as never,
+      officialCatalog: {} as never,
+      auditService: {} as never,
+      notifications: new NotificationCenter({ emit: () => {} }),
+      configStore: fakeConfigStore({
+        update: { watchLocalSources: false },
+        install: { targetAgents: ['claude-code'], scope: 'global' }
+      }),
+      onChecked: () => {}
+    })
+
+    engine.checkAll()
+    // Имитируем завершение асинхронной пересборки реестра после старта checkAll.
+    current = newEntry
+    resolveIdle()
+    await runner.last
+
+    expect(applied).toHaveLength(1)
+    expect(applied[0].id).toBe('local1:esmp')
   })
 })
 

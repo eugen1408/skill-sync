@@ -253,6 +253,7 @@ app.whenReady().then(() => {
   const skillRegistry = createSkillRegistry({
     indexPath: join(app.getPath('userData'), 'registry.json'),
     sourceManager,
+    gitCache,
     onUpdated: () => {
       send(IpcEvent.catalogUpdated, undefined)
       tray?.rebuild()

@@ -1,4 +1,4 @@
-import type { SourceManager } from '../sources'
+import type { SourceManager, GitCache } from '../sources'
 import { SkillRegistry } from './SkillRegistry'
 import { RegistryStore } from './store'
 
@@ -17,10 +17,17 @@ export type {
 export interface SkillRegistryDeps {
   indexPath: string
   sourceManager: SourceManager
+  gitCache?: Pick<GitCache, 'existingDir'>
   /** Вызывается после любого изменения индекса (main рассылает catalog:updated). */
   onUpdated: () => void
 }
 
 export function createSkillRegistry(deps: SkillRegistryDeps): SkillRegistry {
-  return new SkillRegistry(new RegistryStore(deps.indexPath), deps.sourceManager, deps.onUpdated)
+  return new SkillRegistry(
+    new RegistryStore(deps.indexPath),
+    deps.sourceManager,
+    deps.onUpdated,
+    undefined,
+    deps.gitCache
+  )
 }

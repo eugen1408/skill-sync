@@ -1,16 +1,19 @@
-import { basename } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import type { Source, RawSkill } from '@shared/domain/source'
 import { OFFICIAL_SOURCE_ID, ORPHAN_SOURCE_ID } from '@shared/domain/source'
 import type { CatalogEntry, AgentInstallation, VersionInfo } from '@shared/domain/skill'
 import { normalizeSkillKey, catalogEntryId } from '@shared/domain/skill'
 import type { OfficialSkill } from '../sources/officialCatalog'
+import { parseFrontmatter, SKILL_MANIFEST_NAMES } from '../sources/skillDiscovery'
 import type { CatalogQuery, CatalogPage } from '@shared/ipc/contract'
-import type { SourceManager } from '../sources'
+import type { SourceManager, GitCache } from '../sources'
 import { logger } from '../logger'
 import { RegistryStore } from './store'
 import { queryCatalog } from './query'
 import { scanInstalledSkills } from './installedScanner'
 import type { SkillAttribution } from './lockAttribution'
+import { pickInstalledOwner } from './ownerResolution'
 
 type InstalledMap = Map<string, AgentInstallation[]>
 type InstalledScanner = () => Promise<InstalledMap>
@@ -28,17 +31,22 @@ export class SkillRegistry {
   private attribution = new Map<string, SkillAttribution>()
   /** Slug'и, принудительно понижённые в local (свап official→local при ошибке, Часть 8). */
   private demoted = new Set<string>()
+  /** Источник-владелец, выбранный при явной установке/обновлении (slug → sourceId). */
+  private owners = new Map<string, string>()
   /**
    * Записи последнего живого поиска официального каталога (не индексируются в `entries`).
    * Нужны, чтобы `get(id)` мог отдать карточку по клику в результат поиска.
    */
   private liveOfficial = new Map<string, CatalogEntry>()
+  /** Сериализация асинхронных пересборок индекса, чтобы rebuild и onSourceIndexed не перемешивались. */
+  private opChain: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly store: RegistryStore,
     private readonly sourceManager: SourceManager,
     private readonly emit: () => void,
-    private readonly scan: InstalledScanner = scanInstalledSkills
+    private readonly scan: InstalledScanner = scanInstalledSkills,
+    private readonly gitCache?: Pick<GitCache, 'existingDir'>
   ) {}
 
   /** Устанавливает карту атрибуции из lock (Часть 8); применяется при следующей пересборке. */
@@ -46,8 +54,24 @@ export class SkillRegistry {
     this.attribution = attribution
   }
 
+  /** Запоминает источник, из которого skill был установлен/обновлён (для разрешения дублей). */
+  recordInstalledSource(skillName: string, sourceId: string): void {
+    const slug = normalizeSkillKey(skillName)
+    if (!slug) return
+    this.owners.set(slug, sourceId)
+  }
+
+  /** Сбрасывает сохранённого владельца при удалении skill. */
+  clearInstalledSource(skillName: string): void {
+    const slug = normalizeSkillKey(skillName)
+    if (slug) this.owners.delete(slug)
+  }
+
   async init(): Promise<void> {
     for (const s of this.store.loadDemoted()) this.demoted.add(s)
+    for (const [slug, sourceId] of Object.entries(this.store.loadOwners())) {
+      this.owners.set(slug, sourceId)
+    }
     for (const entry of this.store.load()) this.entries.set(entry.id, entry)
     this.unsub = this.sourceManager.onIndexed((r) => {
       void this.onSourceIndexed(r.source, r.skills).catch((err) =>
@@ -60,6 +84,11 @@ export class SkillRegistry {
   dispose(): void {
     this.unsub?.()
     this.unsub = null
+  }
+
+  /** Ждёт завершения текущей пересборки/индексации индекса (для координации с UpdateEngine). */
+  waitIdle(): Promise<void> {
+    return this.opChain
   }
 
   query(query: CatalogQuery): CatalogPage {
@@ -154,12 +183,10 @@ export class SkillRegistry {
       hasUpdate: info.hasUpdate,
       resolvedBy: info.resolvedBy,
       lastCheckedAt: checkedAt,
-      updateStatus: info.unknown
-        ? entry.updateStatus === 'not_installed'
+      updateStatus: !entry.installed
+        ? 'not_installed'
+        : info.unknown
           ? 'unknown'
-          : entry.updateStatus
-        : !entry.installed
-          ? 'not_installed'
           : info.hasUpdate
             ? 'update_available'
             : 'up_to_date'
@@ -192,58 +219,72 @@ export class SkillRegistry {
 
   // -- внутреннее --
 
-  private async rebuild(): Promise<void> {
-    // Снимок прежних записей: из него берём поля версий, т.к. this.entries пересобирается
-    // с нуля (иначе после rescan все записи потеряли бы статус и стали «Неизвестно»).
-    const prev = this.entries
-    this.installed = await this.scan()
-    const next = new Map<string, CatalogEntry>()
-    for (const source of this.sourceManager.list()) {
-      // Официальный источник не индексируется — он живой (см. OfficialCatalog).
-      if (source.type === 'official') continue
-
-      if (!this.sourceManager.hasIndexed(source.id)) {
-        // Источник ещё не проиндексирован в этом запуске.
-        // Сохраняем его старые карточки из кэша (prev), чтобы они не превратились в local.
-        for (const oldEntry of prev.values()) {
-          if (oldEntry.sourceId === source.id) {
-            const slug = normalizeSkillKey(oldEntry.name)
-            const installations = this.installed.get(slug) ?? []
-            const entry: CatalogEntry = {
-              ...oldEntry,
-              installations,
-              installed: installations.length > 0
-            }
-            next.set(entry.id, entry)
-          }
-        }
-        continue
-      }
-
-      for (const raw of this.sourceManager.listSkills(source.id)) {
-        const entry = this.buildEntry(source, raw, prev)
-        next.set(entry.id, entry)
-      }
-    }
-    this.entries = next
-    this.attributeInstalled(prev)
-    this.persist()
+  private enqueue(fn: () => Promise<void>): Promise<void> {
+    const run = this.opChain.then(fn, fn)
+    this.opChain = run.catch(() => {})
+    return run
   }
 
-  private async onSourceIndexed(source: Source, skills: RawSkill[]): Promise<void> {
-    if (source.type === 'official') return // официальный источник живой, не индексируется
-    this.installed = await this.scan()
-    // Снимок до мутаций — источник версий для пересобираемых записей (иначе статус теряется).
-    const prev = new Map(this.entries)
-    for (const [id, entry] of this.entries) {
-      if (entry.sourceId === source.id) this.entries.delete(id)
-    }
-    for (const raw of skills) {
-      const entry = this.buildEntry(source, raw, prev)
-      this.entries.set(entry.id, entry)
-    }
-    this.attributeInstalled(prev)
-    this.persist()
+  private rebuild(): Promise<void> {
+    return this.enqueue(async () => {
+      // Снимок прежних записей: из него берём поля версий, т.к. this.entries пересобирается
+      // с нуля (иначе после rescan все записи потеряли бы статус и стали «Неизвестно»).
+      const prev = this.entries
+      this.installed = await this.scan()
+      const next = new Map<string, CatalogEntry>()
+      for (const source of this.sourceManager.list()) {
+        // Официальный источник не индексируется — он живой (см. OfficialCatalog).
+        if (source.type === 'official') continue
+
+        if (!this.sourceManager.hasIndexed(source.id)) {
+          // Источник ещё не проиндексирован в этом запуске.
+          // Сохраняем его старые карточки из кэша (prev), чтобы они не превратились в local.
+          for (const oldEntry of prev.values()) {
+            if (oldEntry.sourceId === source.id) {
+              const slug = normalizeSkillKey(oldEntry.name)
+              const installations = this.installed.get(slug) ?? []
+              const entry: CatalogEntry = {
+                ...oldEntry,
+                installations,
+                installed: installations.length > 0
+              }
+              next.set(entry.id, entry)
+            }
+          }
+          continue
+        }
+
+        for (const raw of this.sourceManager.listSkills(source.id)) {
+          const entry = this.buildEntry(source, raw, prev)
+          next.set(entry.id, entry)
+        }
+      }
+      this.entries = next
+      await this.reconcileDuplicateOwners(prev)
+      this.attributeInstalled(prev)
+      await this.hydrateInstalledDescriptions()
+      this.persist()
+    })
+  }
+
+  private onSourceIndexed(source: Source, skills: RawSkill[]): Promise<void> {
+    if (source.type === 'official') return Promise.resolve() // официальный источник живой, не индексируется
+    return this.enqueue(async () => {
+      this.installed = await this.scan()
+      // Снимок до мутаций — источник версий для пересобираемых записей (иначе статус теряется).
+      const prev = new Map(this.entries)
+      for (const [id, entry] of this.entries) {
+        if (entry.sourceId === source.id) this.entries.delete(id)
+      }
+      for (const raw of skills) {
+        const entry = this.buildEntry(source, raw, prev)
+        this.entries.set(entry.id, entry)
+      }
+      await this.reconcileDuplicateOwners(prev)
+      this.attributeInstalled(prev)
+      await this.hydrateInstalledDescriptions()
+      this.persist()
+    })
   }
 
   private buildEntry(
@@ -259,7 +300,7 @@ export class SkillRegistry {
 
     if (!prev && installed) {
       for (const e of prevEntries.values()) {
-        if (normalizeSkillKey(e.name) === slug && e.installed) {
+        if (e.sourceId === ORPHAN_SOURCE_ID && normalizeSkillKey(e.name) === slug && e.installed) {
           prev = e
           break
         }
@@ -286,7 +327,97 @@ export class SkillRegistry {
             : 'up_to_date'
           : (prev?.updateStatus ?? 'unknown'),
       sourceRef: raw.sourceRef,
-      installs: prev?.installs ?? null
+      installs: prev?.installs ?? null,
+      installedInSource: null
+    }
+  }
+
+  /**
+   * Когда один и тот же установленный skill есть сразу в нескольких включённых источниках,
+   * оставляет `installed: true` только у реального источника-владельца (по симлинку, истории
+   * установок, совпадению содержимого или `.skill-lock.json`), а остальным дублям ставит
+   * `installed: false` и ссылку `installedInSource`, чтобы не было путаницы и случайной
+   * перезаписи при «Обновить все».
+   */
+  private async reconcileDuplicateOwners(prevEntries: Map<string, CatalogEntry>): Promise<void> {
+    const enabledSources = new Map(
+      this.sourceManager
+        .list()
+        .filter((s) => s.enabled)
+        .map((s) => [s.id, s])
+    )
+
+    const bySlug = new Map<string, CatalogEntry[]>()
+    for (const entry of this.entries.values()) {
+      if (entry.sourceId === ORPHAN_SOURCE_ID || entry.sourceId === OFFICIAL_SOURCE_ID) continue
+      if (!enabledSources.has(entry.sourceId)) continue
+      const slug = normalizeSkillKey(entry.name)
+      if (!slug) continue
+      const list = bySlug.get(slug)
+      if (list) list.push(entry)
+      else bySlug.set(slug, [entry])
+    }
+
+    for (const [slug, group] of bySlug) {
+      const installations = this.installed.get(slug)
+      if (!installations || installations.length === 0) {
+        for (const entry of group) {
+          if (entry.installedInSource) {
+            this.entries.set(entry.id, { ...entry, installedInSource: null })
+          }
+        }
+        continue
+      }
+
+      if (group.length === 1) {
+        const only = group[0]
+        if (only.installedInSource) {
+          this.entries.set(only.id, { ...only, installedInSource: null })
+        }
+        continue
+      }
+
+      const candidates = group.map((entry) => ({
+        source: enabledSources.get(entry.sourceId)!,
+        sourceRef: entry.sourceRef
+      }))
+      const ownerId = await pickInstalledOwner(
+        installations,
+        candidates,
+        this.owners.get(slug),
+        this.attribution.get(slug),
+        this.gitCache
+      )
+      const ownerName = enabledSources.get(ownerId)?.name ?? ownerId
+
+      for (const entry of group) {
+        if (entry.sourceId === ownerId) {
+          const prev = prevEntries.get(entry.id)
+          const wasNonOwner = !entry.installed || entry.updateStatus === 'not_installed'
+          this.entries.set(entry.id, {
+            ...entry,
+            installed: true,
+            installations,
+            installedInSource: null,
+            updateStatus: wasNonOwner
+              ? prev?.installed && prev.updateStatus !== 'not_installed'
+                ? prev.updateStatus
+                : 'unknown'
+              : entry.updateStatus
+          })
+        } else {
+          this.entries.set(entry.id, {
+            ...entry,
+            installed: false,
+            installations: [],
+            latestVersion: null,
+            hasUpdate: false,
+            resolvedBy: null,
+            updateStatus: 'not_installed',
+            installedInSource: ownerName
+          })
+        }
+      }
     }
   }
 
@@ -407,8 +538,43 @@ export class SkillRegistry {
     }
   }
 
+  /** Подтягивает description из локального SKILL.md для установленных карточек без описания. */
+  private async hydrateInstalledDescriptions(): Promise<void> {
+    const targets = [...this.entries.values()].filter(
+      (e) => e.installed && !e.description && e.installations[0]?.installPath
+    )
+    if (targets.length === 0) return
+
+    const cache = new Map<string, Promise<string | null>>()
+    const readDesc = (installPath: string): Promise<string | null> => {
+      const existing = cache.get(installPath)
+      if (existing) return existing
+      const p = (async () => {
+        for (const name of SKILL_MANIFEST_NAMES) {
+          const content = await readFile(join(installPath, name), 'utf8').catch(() => null)
+          if (content) return parseFrontmatter(content).description
+        }
+        return null
+      })()
+      cache.set(installPath, p)
+      return p
+    }
+
+    await Promise.all(
+      targets.map(async (entry) => {
+        const desc = await readDesc(entry.installations[0].installPath)
+        if (!desc) return
+        // Перечитываем актуальную запись после await: applyVersion или пересборка могли её обновить/удалить.
+        const current = this.entries.get(entry.id)
+        if (current && !current.description) {
+          this.entries.set(entry.id, { ...current, description: desc })
+        }
+      })
+    )
+  }
+
   private persist(): void {
-    this.store.save([...this.entries.values()], [...this.demoted])
+    this.store.save([...this.entries.values()], [...this.demoted], Object.fromEntries(this.owners))
     this.emit()
   }
 }
