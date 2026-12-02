@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
-import { lstat, readFile } from 'node:fs/promises'
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs'
+import { lstat, readFile, readlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -16,6 +16,7 @@ import { GitProvider } from '../src/main/installer/providers/git'
 import { LocalFolderProvider } from '../src/main/installer/providers/local'
 import { reconcileAgents } from '../src/main/installer/agentReconciler'
 import { installFromFolder } from '../src/main/installer/fileInstall'
+import { removePath } from '../src/main/installer/fsLink'
 import type { PathContext } from '../src/main/installer/paths'
 import type { ResolvedInstall } from '../src/main/installer/types'
 import type { JobContext } from '../src/main/jobs/JobRunner'
@@ -188,6 +189,27 @@ describe('InstallerService.previewInstall', () => {
     const preview = await service().previewInstall(req)
     expect(preview.replacesRealFolders).toBe(false)
     expect(preview.ops.find((o) => o.agent === 'claude-code')?.action).toBe('create-symlink')
+    expect(preview.ops.find((o) => o.agent === null)?.action).toBe('create-symlink')
+  })
+
+  it('для local-источника помечает replace-folder, если в каноне реальная папка', async () => {
+    mkdirSync(join(base, '.agents', 'skills', 'foo'), { recursive: true })
+    const preview = await service().previewInstall(req)
+    expect(preview.replacesRealFolders).toBe(true)
+    expect(preview.ops.find((o) => o.agent === null)?.action).toBe('replace-folder')
+  })
+
+  it('для git-источника канон получает copy-canonical', async () => {
+    const svc = new InstallerService({
+      jobRunner: {} as never,
+      sourceManager: { get: () => ({ id: 'g', type: 'git' }) } as never,
+      skillRegistry: { get: () => ({ name: 'foo' }) } as never,
+      configStore: { get: () => ({ install: { installDir: base } }) } as never,
+      registry: {} as never,
+      onResult: () => {}
+    })
+    const preview = await svc.previewInstall({ ...req, sourceId: 'g' })
+    expect(preview.ops.find((o) => o.agent === null)?.action).toBe('copy-canonical')
   })
 
   it('official-источник не даёт файловых операций (ФС управляет CLI)', async () => {
@@ -248,6 +270,69 @@ describe('файловая установка и реконсиляция', () =
 
     const r2 = await installFromFolder(src, resolved(src, false), jobCtx())
     expect(r2.status).toBe('skipped')
+  })
+
+  it('LocalFolderProvider ставит skill в канон через симлинк, не копируя файлы', async () => {
+    const src = join(base, 'local-src', 'foo')
+    mkdirSync(src, { recursive: true })
+    writeFileSync(join(src, 'SKILL.md'), '---\nname: foo\n---\nv1')
+
+    const provider = new LocalFolderProvider()
+    const res = await provider.install(resolved(src), jobCtx())
+    expect(res.status).toBe('ok')
+
+    const canonical = join(base, '.agents', 'skills', 'foo')
+    const agentLink = join(base, '.claude', 'skills', 'foo')
+    expect((await lstat(canonical)).isSymbolicLink()).toBe(true)
+    expect(await readlink(canonical)).toBe(src)
+    expect((await lstat(agentLink)).isSymbolicLink()).toBe(true)
+
+    // Изменения в исходной папке сразу видны через канон и агентский симлинк
+    writeFileSync(join(src, 'SKILL.md'), '---\nname: foo\n---\nv2')
+    expect(await readFile(join(canonical, 'SKILL.md'), 'utf8')).toContain('v2')
+    expect(await readFile(join(agentLink, 'SKILL.md'), 'utf8')).toContain('v2')
+
+    // Удаление симлинков при деинсталляции не удаляет исходную папку
+    await removePath(agentLink)
+    await removePath(canonical)
+    expect(await readFile(join(src, 'SKILL.md'), 'utf8')).toContain('v2')
+  })
+
+  it('LocalFolderProvider падает с ошибкой, если папка источника не существует', async () => {
+    const missing = join(base, 'missing-foo')
+    const provider = new LocalFolderProvider()
+    await expect(provider.install(resolved(missing), jobCtx())).rejects.toMatchObject({
+      code: 'INSTALL_FAILED'
+    })
+    await expect(lstat(join(base, '.agents', 'skills', 'foo'))).rejects.toThrow()
+  })
+
+  it('LocalFolderProvider не удаляет исходник, если путь уже совпадает с каноническим', async () => {
+    const canonical = join(base, '.agents', 'skills', 'foo')
+    mkdirSync(canonical, { recursive: true })
+    writeFileSync(join(canonical, 'SKILL.md'), 'self')
+
+    const provider = new LocalFolderProvider()
+    const res = await provider.install(resolved(canonical, true), jobCtx())
+    expect(res.status).toBe('ok')
+    expect((await lstat(canonical)).isDirectory()).toBe(true)
+    expect(await readFile(join(canonical, 'SKILL.md'), 'utf8')).toBe('self')
+  })
+
+  it('LocalFolderProvider не удаляет канон, если skillFolder является симлинком на него', async () => {
+    const canonical = join(base, '.agents', 'skills', 'foo')
+    mkdirSync(canonical, { recursive: true })
+    writeFileSync(join(canonical, 'SKILL.md'), 'real-canonical')
+
+    const symlinkSrc = join(base, 'alias-foo')
+    symlinkSync(canonical, symlinkSrc)
+
+    const provider = new LocalFolderProvider()
+    const res = await provider.install(resolved(symlinkSrc, true), jobCtx())
+    expect(res.status).toBe('ok')
+    expect((await lstat(canonical)).isDirectory()).toBe(true)
+    expect((await lstat(canonical)).isSymbolicLink()).toBe(false)
+    expect(await readFile(join(canonical, 'SKILL.md'), 'utf8')).toBe('real-canonical')
   })
 
   it('reconcileAgents линкует добавленных агентов и снимает удалённых (идемпотентно)', async () => {

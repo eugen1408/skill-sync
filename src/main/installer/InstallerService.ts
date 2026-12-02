@@ -27,9 +27,10 @@ import {
   canonicalSkillPath,
   pathContextFromSettings,
   isCanonicalAgentDir,
+  resolveSourceSkillDir,
   type PathContext
 } from './paths'
-import { isSymlink, pathExists, removePath } from './fsLink'
+import { isSymlink, pathExists, removePath, sameRealPath } from './fsLink'
 import { checkCliVersion } from './exec'
 import type { CatalogEntry } from '@shared/domain/skill'
 import { removeGlobalLockEntry } from '../version'
@@ -112,6 +113,9 @@ export class InstallerService {
         } catch (e) {
           logger.warn('Реконсиляция агентов после official-установки не удалась', e)
         }
+      }
+      if (result.status === 'ok') {
+        this.deps.skillRegistry.recordInstalledSource?.(resolved.skillName, source.id)
       }
       await this.deps.skillRegistry.rescanInstalled()
       return result
@@ -209,6 +213,7 @@ export class InstallerService {
         removed += 1
       }
       await removeGlobalLockEntry(entry.name)
+      this.deps.skillRegistry.clearInstalledSource?.(entry.name)
       await this.deps.skillRegistry.rescanInstalled()
       logger.info('Skill удалён', { skill: entry.name, paths: removed })
       return { skill: entry.name, removed }
@@ -275,13 +280,35 @@ export class InstallerService {
 
     const agents = agentsFrom(request.targetAgents)
     const ops: InstallOp[] = []
-    ops.push({
-      agent: null,
-      action: 'copy-canonical',
-      path: canonical,
-      target: null,
-      replacesRealFolder: false
-    })
+    if (source?.type === 'local') {
+      let target: string | null = null
+      try {
+        target = source.config?.localPath
+          ? resolveSourceSkillDir(source.config.localPath, request.sourceRef || entry?.sourceRef)
+          : null
+      } catch {
+        target = null
+      }
+      const samePath = target !== null && (await sameRealPath(target, canonical))
+      const exists = await pathExists(canonical)
+      const sym = exists ? await isSymlink(canonical) : false
+      const replaces = !samePath && exists && !sym
+      ops.push({
+        agent: null,
+        action: replaces ? 'replace-folder' : 'create-symlink',
+        path: canonical,
+        target,
+        replacesRealFolder: replaces
+      })
+    } else {
+      ops.push({
+        agent: null,
+        action: 'copy-canonical',
+        path: canonical,
+        target: null,
+        replacesRealFolder: false
+      })
+    }
     // Те же целевые пути, что использует установка (installFromFolder) — единый источник истины.
     for (const { agent, linkPath, isCanonical } of agentLinkTargets(pathCtx, agents, skillName)) {
       // Универсальный агент читает канон напрямую — отдельного симлинка нет.

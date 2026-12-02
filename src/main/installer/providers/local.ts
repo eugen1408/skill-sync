@@ -6,7 +6,7 @@ import type { JobContext } from '../../jobs/JobRunner'
 import { installFromFolder } from '../fileInstall'
 import { resolveSourceSkillDir } from '../paths'
 
-/** Local Folder Provider: ставит папку skill из локального каталога в целевые агенты. */
+/** Local Folder Provider: ставит папку skill из локального каталога через симлинк. */
 export class LocalFolderProvider implements InstallerProvider {
   readonly id = 'local'
 
@@ -20,6 +20,6 @@ export class LocalFolderProvider implements InstallerProvider {
       throw makeAppError('INSTALL_FAILED', 'У локального источника не задан путь')
     }
     const skillFolder = resolveSourceSkillDir(base, resolved.sourceRef)
-    return installFromFolder(skillFolder, resolved, ctx)
+    return installFromFolder(skillFolder, resolved, ctx, { canonicalMode: 'symlink' })
   }
 }

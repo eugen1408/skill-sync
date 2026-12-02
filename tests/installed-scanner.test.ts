@@ -29,9 +29,11 @@ describe('scanInstalledSkills', () => {
 
     // Cursor: другой skill.
     mkdirSync(join(home, '.cursor', 'skills', 'beta'), { recursive: true })
+    writeFileSync(join(home, '.cursor', 'skills', 'beta', 'SKILL.md'), 'x')
 
     // Codex: симлинк на канонический каталог (модель CLI).
     mkdirSync(join(home, '.agents', 'skills', 'gamma'), { recursive: true })
+    writeFileSync(join(home, '.agents', 'skills', 'gamma', 'SKILL.md'), 'x')
     mkdirSync(join(home, '.codex', 'skills'), { recursive: true })
     symlinkSync(join(home, '.agents', 'skills', 'gamma'), join(home, '.codex', 'skills', 'gamma'))
 
@@ -53,5 +55,46 @@ describe('scanInstalledSkills', () => {
   it('пустой home → пустая карта', async () => {
     const map = await scanInstalledSkills(home)
     expect(map.size).toBe(0)
+  })
+
+  it('игнорирует папки без SKILL.md (например, synced), битые симлинки и симлинки на файлы', async () => {
+    // Посторонняя папка synced со вложенными подкаталогами и даже SKILL.md внутри них, но без корневого SKILL.md
+    mkdirSync(join(home, '.agents', 'skills', 'synced', 'bucket-1', 'docx'), { recursive: true })
+    writeFileSync(join(home, '.agents', 'skills', 'synced', 'bucket-1', 'manifest.json'), '{}')
+    writeFileSync(
+      join(home, '.agents', 'skills', 'synced', 'bucket-1', 'docx', 'SKILL.md'),
+      'nested'
+    )
+
+    // Симлинк на такую папку в агентском каталоге тоже не должен считаться скилом
+    mkdirSync(join(home, '.claude', 'skills'), { recursive: true })
+    symlinkSync(
+      join(home, '.agents', 'skills', 'synced'),
+      join(home, '.claude', 'skills', 'synced')
+    )
+
+    // Битый симлинк и симлинк на обычный файл
+    symlinkSync(
+      join(home, '.agents', 'skills', 'missing'),
+      join(home, '.claude', 'skills', 'broken')
+    )
+    writeFileSync(join(home, 'plain.txt'), 'not a dir')
+    symlinkSync(join(home, 'plain.txt'), join(home, '.claude', 'skills', 'file-link'))
+
+    // Валидный skill с нижним регистром skill.md
+    mkdirSync(join(home, '.agents', 'skills', 'valid-lower'), { recursive: true })
+    writeFileSync(join(home, '.agents', 'skills', 'valid-lower', 'skill.md'), 'ok')
+
+    const map = await scanInstalledSkills(home)
+
+    expect(map.has('synced')).toBe(false)
+    expect(map.has('broken')).toBe(false)
+    expect(map.has('file-link')).toBe(false)
+    expect(
+      map
+        .get('valid-lower')
+        ?.map((i) => i.agent)
+        .sort()
+    ).toEqual(CANONICAL_DIR_AGENTS)
   })
 })
